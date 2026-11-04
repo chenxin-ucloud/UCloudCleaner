@@ -134,6 +134,30 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
         invalid_res = set(resources) - VALID_RESOURCE_NAMES
         if invalid_res:
             return f"未知资源类型: {sorted(invalid_res)}"
+        # 时间范围过滤（可选）
+        tf = payload.get("time_filter")
+        if tf is not None:
+            if not isinstance(tf, dict):
+                return "time_filter 必须是对象"
+            mode = tf.get("mode")
+            if mode == "preset":
+                try:
+                    value = int(tf.get("value"))
+                except (TypeError, ValueError):
+                    return "preset 的 value 必须是正整数"
+                if value <= 0:
+                    return "preset 的 value 必须是正整数"
+                if tf.get("unit") not in {"hour", "day"}:
+                    return "preset 的 unit 必须是 hour 或 day"
+            elif mode == "custom":
+                start = tf.get("start_ts")
+                end = tf.get("end_ts")
+                if not isinstance(start, int) or not isinstance(end, int):
+                    return "custom 的 start_ts/end_ts 必须是整数"
+                if start > end:
+                    return "custom 的 start_ts 不能大于 end_ts"
+            else:
+                return "time_filter 的 mode 必须是 preset 或 custom"
         return None
 
     @app.route("/api/tasks", methods=["POST"])
@@ -154,6 +178,7 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
             project_ids=[p.strip() for p in payload["project_ids"]],
             selected_regions=list(payload["selected_regions"]),
             selected_resources=list(payload["selected_resources"]),
+            time_filter=payload.get("time_filter"),
         )
         pos = manager.submit(task)
         return jsonify(task_id=task.task_id, position=pos)
