@@ -6,6 +6,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import List, Optional
 
 from sdk.runner_core import run_deletion_core
@@ -38,6 +39,22 @@ def _redact_public_key(pk: str) -> str:
     return pk[:4] + "***"
 
 
+def format_time_filter_label(tf: Optional[dict]) -> str:
+    """把 time_filter 结构渲染成人类可读标签。"""
+    if not tf:
+        return "全部"
+    mode = tf.get("mode")
+    if mode == "preset":
+        value = int(tf.get("value", 0))
+        unit = "小时" if tf.get("unit") == "hour" else "天"
+        return f"最近 {value} {unit}"
+    if mode == "custom":
+        s = datetime.fromtimestamp(int(tf["start_ts"])).strftime("%Y-%m-%d %H:%M")
+        e = datetime.fromtimestamp(int(tf["end_ts"])).strftime("%Y-%m-%d %H:%M")
+        return f"{s} ~ {e}"
+    return "全部"
+
+
 @dataclass
 class Task:
     task_id: str
@@ -52,6 +69,7 @@ class Task:
     project_ids: List[str] = field(default_factory=list)
     selected_regions: List[str] = field(default_factory=list)
     selected_resources: List[str] = field(default_factory=list)
+    time_filter: Optional[dict] = None
     public_key: str = ""
     private_key: str = ""  # 进终态后由 TaskManager 立刻置空
     log_buffer: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -83,6 +101,8 @@ class Task:
             "project_ids": list(self.project_ids),
             "selected_regions": list(self.selected_regions),
             "selected_resources": list(self.selected_resources),
+            "time_filter": self.time_filter,
+            "time_filter_label": format_time_filter_label(self.time_filter),
             "public_key": _redact_public_key(self.public_key),
         }
 
@@ -143,6 +163,7 @@ class TaskManager:
                     selected_resources=task.selected_resources,
                     log_sink=task,
                     stop_event=task.stop_event,
+                    time_filter=task.time_filter,
                 )
                 terminal = "stopped" if task.stop_event.is_set() else "succeeded"
             except Exception as e:
