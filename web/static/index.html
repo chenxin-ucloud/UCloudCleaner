@@ -58,6 +58,26 @@
         <div id="resources" class="checkbox-grid"></div>
       </fieldset>
 
+      <fieldset>
+        <legend>时间范围</legend>
+        <select id="time-filter">
+          <option value="">全部</option>
+          <option value="1h">1 小时</option>
+          <option value="6h">6 小时</option>
+          <option value="12h">12 小时</option>
+          <option value="1d">1 天</option>
+          <option value="3d">3 天</option>
+          <option value="7d">7 天</option>
+          <option value="15d">15 天</option>
+          <option value="30d">30 天</option>
+          <option value="custom">自定义</option>
+        </select>
+        <div id="custom-time-range" class="hidden">
+          <label>开始 <input type="datetime-local" id="custom-start" /></label>
+          <label>结束 <input type="datetime-local" id="custom-end" /></label>
+        </div>
+      </fieldset>
+
       <button id="submit-btn" class="btn btn-primary">开始清理</button>
       <p id="submit-error" class="error-text"></p>
     </section>

@@ -16,6 +16,9 @@ const state = {
   logCount: 0,
   editingAccount: null,    // 正在编辑的账号 ID；null = 新增
   selectedAccountIds: new Set(),  // 批量选择的账号 ID
+  timeFilter: "",          // 时间范围下拉值："", "1h", "6h", ..., "custom"
+  customStart: "",         // 自定义开始时间（datetime-local 字符串）
+  customEnd: "",           // 自定义结束时间（datetime-local 字符串）
 };
 
 let projectsFetchSeq = 0;  // 项目请求序号，防竞态
@@ -51,6 +54,9 @@ function saveConfig() {
     selectedProjects: [...state.selectedProjects],
     selectedRegions: [...state.selectedRegions],
     selectedResources: [...state.selectedResources],
+    timeFilter: state.timeFilter,
+    customStart: state.customStart,
+    customEnd: state.customEnd,
     // 公私钥不持久化，存于服务端 accounts.json
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -65,6 +71,9 @@ function loadConfig() {
     state.selectedProjects = new Set(data.selectedProjects || []);
     state.selectedRegions = new Set(data.selectedRegions || []);
     state.selectedResources = new Set(data.selectedResources || []);
+    state.timeFilter = data.timeFilter || "";
+    state.customStart = data.customStart || "";
+    state.customEnd = data.customEnd || "";
   } catch (e) {
     console.warn("loadConfig failed", e);
   }
@@ -343,6 +352,7 @@ function renderHistory() {
           <dt>项目</dt><dd><div class="tag-list">${projectNames.map(s => `<span class="tag">${escapeHtml(s)}</span>`).join('')}</div></dd>
           <dt>区域</dt><dd><div class="tag-list">${t.selected_regions.map(r => `<span class="tag">${escapeHtml(r)}</span>`).join('')}</div></dd>
           <dt>资源</dt><dd><div class="tag-list">${t.selected_resources.map(r => `<span class="tag">${escapeHtml(r)}</span>`).join('')}</div></dd>
+          <dt>时间范围</dt><dd>${escapeHtml(t.time_filter_label || "全部")}</dd>
           <dt>公钥</dt><dd>${escapeHtml(t.public_key)}</dd>
         </dl>
       </div>
@@ -723,6 +733,32 @@ function bindForm() {
   });
   $("#fetch-projects").addEventListener("click", fetchProjects);
   $("#submit-btn").addEventListener("click", onSubmit);
+
+  $("#time-filter").addEventListener("change", (e) => {
+    state.timeFilter = e.target.value;
+    toggleCustomTimeRange();
+    saveConfig();
+  });
+  $("#custom-start").addEventListener("change", (e) => { state.customStart = e.target.value; saveConfig(); });
+  $("#custom-end").addEventListener("change", (e) => { state.customEnd = e.target.value; saveConfig(); });
+}
+
+function buildTimeFilter() {
+  const v = state.timeFilter;
+  if (!v) return null;
+  if (v === "custom") {
+    const start = Date.parse($("#custom-start").value) / 1000;
+    const end = Date.parse($("#custom-end").value) / 1000;
+    return { mode: "custom", start_ts: Math.floor(start), end_ts: Math.floor(end) };
+  }
+  const m = v.match(/^(\d+)([hd])$/);
+  if (!m) return null;
+  return { mode: "preset", value: parseInt(m[1], 10), unit: m[2] === "h" ? "hour" : "day" };
+}
+
+function toggleCustomTimeRange() {
+  const div = $("#custom-time-range");
+  if (div) div.classList.toggle("hidden", state.timeFilter !== "custom");
 }
 
 async function onSubmit() {
@@ -730,11 +766,21 @@ async function onSubmit() {
   if (!state.selectedAccount) return err.textContent = "请选择账号";
   // 只提交当前项目列表中真实存在的项目，避免刷新后残留的勾选误导删除
   const validProjectIds = new Set(state.projects.map((p) => p.project_id));
+  const timeFilter = buildTimeFilter();
+  if (state.timeFilter === "custom") {
+    if (!timeFilter || !isFinite(timeFilter.start_ts) || !isFinite(timeFilter.end_ts)) {
+      return err.textContent = "请填写自定义起止时间";
+    }
+    if (timeFilter.start_ts > timeFilter.end_ts) {
+      return err.textContent = "结束时间不能早于开始时间";
+    }
+  }
   const payload = {
     account_id: state.selectedAccount,
     project_ids: [...state.selectedProjects].filter((id) => validProjectIds.has(id)),
     selected_regions: [...state.selectedRegions],
     selected_resources: [...state.selectedResources],
+    time_filter: timeFilter,
   };
   if (!payload.project_ids.length) return err.textContent = "请至少选择 1 个项目";
   if (!payload.selected_regions.length) return err.textContent = "请至少勾选 1 个区域";
@@ -757,6 +803,12 @@ async function onSubmit() {
 async function main() {
   loadConfig();
   bindForm();
+  // 恢复时间范围选择
+  const tfSel = $("#time-filter");
+  if (tfSel) tfSel.value = state.timeFilter || "";
+  const cs = $("#custom-start"); if (cs) cs.value = state.customStart || "";
+  const ce = $("#custom-end"); if (ce) ce.value = state.customEnd || "";
+  toggleCustomTimeRange();
   await loadAccounts();
   await Promise.all([loadResources(), loadSnapshot()]);
   await loadRegions();
