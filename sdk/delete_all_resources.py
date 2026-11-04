@@ -722,7 +722,10 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, 
             try:
                 vip_resp = client.vpc().describe_vip({'VPCId': vpcid})
                 vips = vip_resp.get('VIPSet', [])
-                vip_ids = [vip['VIPId'] for vip in vips if 'VIPId' in vip and vip.get('SubnetId') in matched_subnet_ids]
+                if start_ts is not None or end_ts is not None:
+                    vip_ids = [vip['VIPId'] for vip in vips if 'VIPId' in vip and vip.get('SubnetId') in matched_subnet_ids]
+                else:
+                    vip_ids = [vip['VIPId'] for vip in vips if 'VIPId' in vip]
                 for vipid in vip_ids:
                     if _stopped(stop_event):
                         return
