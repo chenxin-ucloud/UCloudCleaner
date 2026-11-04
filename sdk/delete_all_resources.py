@@ -396,7 +396,29 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 带宽包列表失败: {e}")
 
-        # 第二步：解绑 UGN 绑定的网络实例
+        # 第二步：清理 UGN 路由策略（策略依附于 UGN，须在解绑网络实例前清理）
+        for ugnid in ugn_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                policies_resp = client.ugn().describe_simple_ugn({'UGNID': ugnid})
+                policies = policies_resp.get('Policies', [])
+                policy_ids = [p['PolicyId'] for p in policies if p.get('PolicyId')]
+
+                if policy_ids:
+                    logger.info(f"[{loc_name}] 项目: {project_id} UGN {ugnid} 找到 {len(policy_ids)} 条路由策略，正在删除...")
+                    try:
+                        client.ugn().delete_route_policy({'UGNID': ugnid, 'PolicyIds': policy_ids})
+                        time.sleep(1)
+                        logger.info(f"[{loc_name}] 项目: {project_id} UGN {ugnid} 删除路由策略成功")
+                    except Exception as e:
+                        logger.warning(f"[{loc_name}] 项目: {project_id} UGN {ugnid} 删除路由策略失败: {e}")
+                else:
+                    logger.info(f"[{loc_name}] 项目: {project_id} UGN {ugnid} 没有路由策略")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 路由策略列表失败: {e}")
+
+        # 第三步：解绑 UGN 绑定的网络实例
         for ugnid in ugn_ids:
             if _stopped(stop_event):
                 return
@@ -423,7 +445,7 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 网络实例列表失败: {e}")
 
-        # 第三步：删除所有 UGN
+        # 第四步：删除所有 UGN
         for ugnid in ugn_ids:
             if _stopped(stop_event):
                 return
