@@ -184,11 +184,16 @@ def _stopped(stop_event):
     return stop_event is not None and stop_event.is_set()
 
 
-def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 UHost 实例"""
     try:
         resp = client.uhost().describe_uhost_instance()
-        uhosts = [uhost['UHostId'] for uhost in resp.get('UHostSet', []) if 'UHostId' in uhost]
+        uhost_items = resp.get('UHostSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(uhost_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        uhosts = [uhost['UHostId'] for uhost in filter_by_create_time(uhost_items, start_ts, end_ts) if 'UHostId' in uhost]
         terminated_any = False
         for uhostid in uhosts:
             if _stopped(stop_event):
@@ -222,11 +227,16 @@ def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取UHost列表失败: {e}")
 
 
-def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 UDisk 实例"""
     try:
         resp = client.udisk().describe_udisk()
-        udisks = [udisk['UDiskId'] for udisk in resp.get('DataSet', []) if 'UDiskId' in udisk]
+        udisk_items = resp.get('DataSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(udisk_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        udisks = [udisk['UDiskId'] for udisk in filter_by_create_time(udisk_items, start_ts, end_ts) if 'UDiskId' in udisk]
         for udiskid in udisks:
             if _stopped(stop_event):
                 return
@@ -241,11 +251,16 @@ def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取UDisk列表失败: {e}")
 
 
-def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 NAT 网关"""
     try:
         resp = client.vpc().describe_natgw()
-        natgws = [natgw['NATGWId'] for natgw in resp.get("DataSet", []) if 'NATGWId' in natgw]
+        natgw_items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(natgw_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        natgws = [natgw['NATGWId'] for natgw in filter_by_create_time(natgw_items, start_ts, end_ts) if 'NATGWId' in natgw]
         for natgwid in natgws:
             if _stopped(stop_event):
                 return
@@ -260,11 +275,16 @@ def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取NATGW列表失败: {e}")
 
 
-def delete_unis(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 UNI 虚拟网卡"""
     try:
         resp = client.vpc().describe_network_interface()
-        unis = [uni['InterfaceId'] for uni in resp.get("NetworkInterfaceSet", []) if 'InterfaceId' in uni]
+        uni_items = resp.get("NetworkInterfaceSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(uni_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        unis = [uni['InterfaceId'] for uni in filter_by_create_time(uni_items, start_ts, end_ts) if 'InterfaceId' in uni]
         for uniid in unis:
             if _stopped(stop_event):
                 return
@@ -279,11 +299,16 @@ def delete_unis(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取UNI列表失败: {e}")
 
 
-def delete_albs(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 ALB 负载均衡"""
     try:
         resp = client.ulb().describe_load_balancers()
-        loadbalancers = [lb['LoadBalancerId'] for lb in resp.get("LoadBalancers", []) if 'LoadBalancerId' in lb]
+        lb_items = resp.get("LoadBalancers", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(lb_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        loadbalancers = [lb['LoadBalancerId'] for lb in filter_by_create_time(lb_items, start_ts, end_ts) if 'LoadBalancerId' in lb]
         for lbid in loadbalancers:
             if _stopped(stop_event):
                 return
@@ -298,11 +323,16 @@ def delete_albs(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取ALB列表失败: {e}")
 
 
-def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 NLB 网络负载均衡"""
     try:
         resp = client.nlb().describe_network_load_balancers()
-        nlbs = [lb['NetworkLoadBalancerId'] for lb in resp.get('NetworkLoadBalancers', []) if 'NetworkLoadBalancerId' in lb]
+        nlb_items = resp.get('NetworkLoadBalancers', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(nlb_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        nlbs = [lb['NetworkLoadBalancerId'] for lb in filter_by_create_time(nlb_items, start_ts, end_ts) if 'NetworkLoadBalancerId' in lb]
         for nlbid in nlbs:
             if _stopped(stop_event):
                 return
@@ -321,12 +351,17 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None):
             logger.error(f"[{loc_name}] 获取NLB列表失败: {e}")
 
 
-def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 UGN 云联网"""
     try:
         # 查询 UGN 列表
         resp = client.ugn().list_ugn()
-        ugns = resp.get('UGNs', [])
+        ugn_items = resp.get('UGNs', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(ugn_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        ugns = filter_by_create_time(ugn_items, start_ts, end_ts)
         ugn_ids = [ugn['UGNID'] for ugn in ugns if 'UGNID' in ugn]
 
         # 第一步：删除 UGN 绑定的带宽包
@@ -404,11 +439,16 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取UGN列表失败: {e}")
 
 
-def delete_eips(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 EIP 弹性IP - 先解绑再删除"""
     try:
         resp = client.unet().describe_eip()
-        eips = resp.get('EIPSet', [])
+        eip_items = resp.get('EIPSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(eip_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        eips = filter_by_create_time(eip_items, start_ts, end_ts)
         for eip in eips:
             if _stopped(stop_event):
                 return
@@ -454,12 +494,17 @@ def delete_eips(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取EIP列表失败: {e}")
 
 
-def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 UWAN 资源 - CE网关和POPGW虚拟路由器"""
     # 第一步：删除 CE 网关
     try:
         resp = client.uwsc().invoke('DescribeCEGateway', {'Backend': 'UWSC'})
-        ce_gateways = [vpn.get('VPNId') for vpn in (resp.get('VPNInfos') or []) if vpn.get('VPNId')]
+        ce_items = resp.get('VPNInfos') or []
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(ce_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        ce_gateways = [vpn.get('VPNId') for vpn in filter_by_create_time(ce_items, start_ts, end_ts) if vpn.get('VPNId')]
 
         if ce_gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(ce_gateways)} 个 CE 网关: {ce_gateways}")
@@ -479,7 +524,12 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None):
     # 第二步：删除 POPGW 虚拟路由器
     try:
         resp = client.uwsc().invoke('DescribePOPGW', {'Backend': 'UWSC'})
-        popgws = [pg.get('PopGwId') for pg in (resp.get('POPGWInfos') or []) if pg.get('PopGwId')]
+        popgw_items = resp.get('POPGWInfos') or []
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(popgw_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        popgws = [pg.get('PopGwId') for pg in filter_by_create_time(popgw_items, start_ts, end_ts) if pg.get('PopGwId')]
 
         if popgws:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(popgws)} 个 POPGW: {popgws}")
@@ -497,12 +547,17 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取POPGW列表失败: {e}")
 
 
-def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 IPSecVPN 资源 - 隧道、VPN网关和客户VPN网关"""
     # 第一步：删除 VPN 隧道（隧道依附于 VPN 网关，须先删除）
     try:
         resp = client.ipsecvpn().describe_vpn_tunnel()
-        tunnels = [t['VPNTunnelId'] for t in (resp.get('DataSet') or []) if 'VPNTunnelId' in t]
+        tunnel_items = resp.get('DataSet') or []
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(tunnel_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        tunnels = [t['VPNTunnelId'] for t in filter_by_create_time(tunnel_items, start_ts, end_ts) if 'VPNTunnelId' in t]
 
         if tunnels:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(tunnels)} 条 VPN 隧道: {tunnels}")
@@ -522,7 +577,12 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
     # 第二步：删除 VPN 网关（顺带解绑并释放绑定的 EIP）
     try:
         resp = client.ipsecvpn().describe_vpn_gateway()
-        gateways = [g['VPNGatewayId'] for g in (resp.get('DataSet') or []) if 'VPNGatewayId' in g]
+        gateway_items = resp.get('DataSet') or []
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(gateway_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        gateways = [g['VPNGatewayId'] for g in filter_by_create_time(gateway_items, start_ts, end_ts) if 'VPNGatewayId' in g]
 
         if gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(gateways)} 个 VPN 网关: {gateways}")
@@ -542,7 +602,12 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
     # 第三步：删除客户 VPN 网关
     try:
         resp = client.ipsecvpn().describe_remote_vpn_gateway()
-        remote_gateways = [g['RemoteVPNGatewayId'] for g in (resp.get('DataSet') or []) if 'RemoteVPNGatewayId' in g]
+        remote_items = resp.get('DataSet') or []
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(remote_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        remote_gateways = [g['RemoteVPNGatewayId'] for g in filter_by_create_time(remote_items, start_ts, end_ts) if 'RemoteVPNGatewayId' in g]
 
         if remote_gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(remote_gateways)} 个客户 VPN 网关: {remote_gateways}")
@@ -560,11 +625,16 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
         logger.error(f"[{loc_name}] 获取客户VPN网关列表失败: {e}")
 
 
-def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除安全组"""
     try:
         resp = client.vpc().describe_sec_group()
-        secgroups = [sg['SecGroupId'] for sg in resp.get("DataSet", []) if 'SecGroupId' in sg]
+        secgroup_items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(secgroup_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        secgroups = [sg['SecGroupId'] for sg in filter_by_create_time(secgroup_items, start_ts, end_ts) if 'SecGroupId' in sg]
         for sgid in secgroups:
             if _stopped(stop_event):
                 return
@@ -579,12 +649,17 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
         logger.error(f"[{loc_name}] 获取安全组列表失败: {e}")
 
 
-def delete_acls(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除网络 ACL - 先解除子网绑定再删除"""
     try:
         resp = client.vpc().describe_network_acl()
         # API 返回的是 AclList 而不是 DataSet
-        acls = resp.get("AclList", [])
+        acl_items = resp.get("AclList", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(acl_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        acls = filter_by_create_time(acl_items, start_ts, end_ts)
         for acl in acls:
             if _stopped(stop_event):
                 return
@@ -670,11 +745,16 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None):
         logger.error(f"[{loc_name}] 获取子网列表失败: {e}")
 
 
-def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 VPC"""
     try:
         resp = client.vpc().describe_vpc()
-        vpcs = [vpc['VPCId'] for vpc in resp.get("DataSet", []) if 'VPCId' in vpc]
+        vpc_items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(vpc_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        vpcs = [vpc['VPCId'] for vpc in filter_by_create_time(vpc_items, start_ts, end_ts) if 'VPCId' in vpc]
         for vpcid in vpcs:
             if _stopped(stop_event):
                 return
