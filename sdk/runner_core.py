@@ -25,6 +25,23 @@ def resolve_env_name(base_url: str) -> str:
     return "测试环境" if "test" in (base_url or "").lower() else "正式环境"
 
 
+def _resolve_time_filter(tf, now):
+    """把 time_filter 结构解析为 (start_ts, end_ts) Unix 秒元组。
+
+    None → (None, None)（不过滤）；preset → (now - value*unit_seconds, None)；
+    custom → (int(start_ts), int(end_ts))；未知 mode → (None, None)。
+    """
+    if not tf:
+        return None, None
+    mode = tf.get("mode")
+    if mode == "preset":
+        secs = int(tf["value"]) * (3600 if tf.get("unit") == "hour" else 86400)
+        return now - secs, None
+    if mode == "custom":
+        return int(tf["start_ts"]), int(tf["end_ts"])
+    return None, None
+
+
 def _log(sink, level: str, line: str):
     sink.put({"level": level, "line": line, "ts": time.time()})
 
