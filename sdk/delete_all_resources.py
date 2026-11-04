@@ -701,12 +701,18 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
             logger.error(f"[{loc_name}] 获取ACL列表失败: {e}")
 
 
-def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None):
+def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除子网（先释放子网关联的内网 VIP）"""
     try:
         resp = client.vpc().describe_subnet()
-        subnets = resp.get("DataSet", [])
+        subnet_items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(subnet_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        subnets = filter_by_create_time(subnet_items, start_ts, end_ts)
         subnet_ids = [subnet['SubnetId'] for subnet in subnets if 'SubnetId' in subnet]
+        matched_subnet_ids = set(subnet_ids)
 
         # 第一步：查询并释放内网 VIP（VIP 依附于子网，须先释放才能删除子网）
         vpc_ids = {subnet.get('VPCId') for subnet in subnets if 'VPCId' in subnet}
@@ -716,7 +722,7 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None):
             try:
                 vip_resp = client.vpc().describe_vip({'VPCId': vpcid})
                 vips = vip_resp.get('VIPSet', [])
-                vip_ids = [vip['VIPId'] for vip in vips if 'VIPId' in vip]
+                vip_ids = [vip['VIPId'] for vip in vips if 'VIPId' in vip and vip.get('SubnetId') in matched_subnet_ids]
                 for vipid in vip_ids:
                     if _stopped(stop_event):
                         return
