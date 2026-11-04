@@ -20,6 +20,43 @@ ucloud_logger = logging.getLogger("ucloud")
 ucloud_logger.disabled = True
 
 
+def _parse_create_time(raw):
+    """解析 CreateTime 为 int；缺失/空/非整数返回 None。"""
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def filter_by_create_time(items, start_ts, end_ts):
+    """返回 CreateTime 落在 [start_ts, end_ts] 内的资源。
+
+    start_ts/end_ts 为 Unix 秒（None 表示该侧不设界）。
+    缺 CreateTime 或无法转 int 的资源视为匹配（保留）。
+    """
+    if start_ts is None and end_ts is None:
+        return items
+
+    def _match(it):
+        ct = _parse_create_time(it.get("CreateTime"))
+        if ct is None:
+            return True
+        if start_ts is not None and ct < start_ts:
+            return False
+        if end_ts is not None and ct > end_ts:
+            return False
+        return True
+
+    return [it for it in items if _match(it)]
+
+
+def count_unknown_create_time(items):
+    """统计 CreateTime 缺失/空/非整数的资源数量。"""
+    return sum(1 for it in items if _parse_create_time(it.get("CreateTime")) is None)
+
+
 def setup_file_logging():
     """配置文件日志 handler，仅在命令行直接运行时调用"""
     log_dir = os.path.join(os.path.dirname(__file__), "logs")
