@@ -57,6 +57,7 @@ def run_deletion_core(
     selected_resources: Iterable[str],
     log_sink,
     stop_event,
+    time_filter: Optional[dict] = None,
 ):
     """按 region → project → resource 三层循环执行删除。
 
@@ -69,12 +70,15 @@ def run_deletion_core(
         selected_resources: 用户勾选的资源名（DELETE_OPERATIONS 名字子集）
         log_sink: 任何带 put(dict) 方法的对象（queue.Queue 或 Task）
         stop_event: threading.Event；置位后尽快退出
+        time_filter: 时间过滤结构（None | preset | custom），解析为 (start_ts, end_ts)
     """
     selected_regions = set(selected_regions)
     selected_resources = set(selected_resources)
     filtered_regions = {k: v for k, v in regions.items() if k in selected_regions}
     selected_ops = [op for op in DELETE_OPERATIONS if op[0] in selected_resources]
     base_url = api_url.strip() if api_url and api_url.strip() else None
+    now = int(time.time())
+    start_ts, end_ts = _resolve_time_filter(time_filter, now)
 
     _log(log_sink, "INFO", "=" * 60)
     _log(log_sink, "INFO", "开始批量删除资源")
@@ -96,7 +100,7 @@ def run_deletion_core(
                 if stop_event.is_set():
                     break
                 try:
-                    delete_func(client, loc_name, region, zone, project_id, stop_event)
+                    delete_func(client, loc_name, region, zone, project_id, stop_event, start_ts, end_ts)
                 except Exception as e:
                     _log(log_sink, "ERROR",
                          f"[{loc_name}] 处理 {resource_name} 时发生错误: {e}")
