@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 聚合资源删除脚本
-按顺序删除: uhost -> udisk -> natgw -> uni -> alb -> nlb -> eip -> ugn -> uwan -> ipsecvpn -> secgroup -> acl -> subnet -> vpc
+按顺序删除: uhost -> udisk -> natgw -> uni -> alb -> nlb -> eip -> ugn -> pathx -> globalsh -> globalrdp -> uwan -> ipsecvpn -> secgroup -> firewall -> acl -> subnet -> vpc
 删除失败时跳过并记录日志
 """
 
@@ -461,6 +461,145 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
         logger.error(f"[{loc_name}] 获取UGN列表失败: {e}")
 
 
+def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+    """删除 PathX 资源：UGA 加速配置 -> UPath 加速线路 -> SSL 证书 -> UGA3 实例"""
+    # 第一步：删除 UGA 加速配置（依附 UPath 线路和 SSL 证书，须先删除）
+    try:
+        resp = client.pathx().describe_uga_instance({'Limit': 400})
+        uga_items = resp.get('UGAList', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(uga_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        uga_ids = [u['UGAId'] for u in filter_by_create_time(uga_items, start_ts, end_ts) if 'UGAId' in u]
+        for ugaid in uga_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UGA 加速配置: {ugaid}...")
+                client.pathx().delete_uga_instance({'UGAId': ugaid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 UGA 加速配置: {ugaid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 UGA 加速配置 {ugaid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 UGA 加速配置列表失败: {e}")
+
+    # 第二步：删除 UPath 加速线路
+    try:
+        resp = client.pathx().describe_upath()
+        upath_items = resp.get('UPathSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(upath_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        upath_ids = [u['UPathId'] for u in filter_by_create_time(upath_items, start_ts, end_ts) if 'UPathId' in u]
+        for upathid in upath_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UPath 加速线路: {upathid}...")
+                client.pathx().delete_upath({'UPathId': upathid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 UPath 加速线路: {upathid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 UPath 加速线路 {upathid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 UPath 加速线路列表失败: {e}")
+
+    # 第三步：删除 PathX SSL 证书
+    try:
+        resp = client.pathx().describe_path_xssl({'Limit': 400})
+        ssl_items = resp.get('DataSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(ssl_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        ssl_ids = [s['SSLId'] for s in filter_by_create_time(ssl_items, start_ts, end_ts) if 'SSLId' in s]
+        for sslid in ssl_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 PathX SSL 证书: {sslid}...")
+                client.pathx().delete_path_xssl({'SSLId': sslid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 PathX SSL 证书: {sslid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 PathX SSL 证书 {sslid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 PathX SSL 证书列表失败: {e}")
+
+    # 第四步：删除 UGA3 实例
+    try:
+        resp = client.pathx().describe_uga_3instance({'Limit': 1000})
+        uga3_items = resp.get('ForwardInstanceInfos', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(uga3_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        uga3_ids = [u['InstanceId'] for u in filter_by_create_time(uga3_items, start_ts, end_ts) if 'InstanceId' in u]
+        for iid in uga3_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UGA3 实例: {iid}...")
+                client.pathx().delete_uga_3instance({'InstanceId': iid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 UGA3 实例: {iid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 UGA3 实例 {iid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 UGA3 实例列表失败: {e}")
+
+
+def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+    """删除 GlobalSSH 实例"""
+    try:
+        resp = client.pathx().describe_global_ssh_instance()
+        ssh_items = resp.get('InstanceSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(ssh_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        ssh_ids = [s['InstanceId'] for s in filter_by_create_time(ssh_items, start_ts, end_ts) if 'InstanceId' in s]
+        for iid in ssh_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 GlobalSSH 实例: {iid}...")
+                client.pathx().delete_global_ssh_instance({'InstanceId': iid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 GlobalSSH 实例: {iid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 GlobalSSH 实例 {iid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 GlobalSSH 实例列表失败: {e}")
+
+
+def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+    """删除 GlobalRDP 实例（SDK 未封装，使用 invoke 调用 API）"""
+    try:
+        resp = client.pathx().invoke('DescribeGlobalRDPInstance', {'ProjectId': project_id})
+        rdp_items = resp.get('InstanceSet', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(rdp_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        rdp_ids = [r['InstanceId'] for r in filter_by_create_time(rdp_items, start_ts, end_ts) if 'InstanceId' in r]
+        for iid in rdp_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 GlobalRDP 实例: {iid}...")
+                client.pathx().invoke('DeleteGlobalRDPInstance', {'ProjectId': project_id, 'InstanceId': iid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 GlobalRDP 实例: {iid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 GlobalRDP 实例 {iid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 GlobalRDP 实例列表失败: {e}")
+
+
 def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除 EIP 弹性IP - 先解绑再删除"""
     try:
@@ -671,6 +810,41 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
         logger.error(f"[{loc_name}] 获取安全组列表失败: {e}")
 
 
+# 默认防火墙名称（不允许删除，以 name 字段作为唯一标识跳过）
+DEFAULT_FIREWALL_NAMES = {"Web服务器推荐(22，3389，80，443)", "非Web服务器推荐(22，3389)"}
+
+
+def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+    """删除防火墙 - 跳过默认防火墙（以 name 唯一标识判定，不允许删除）"""
+    try:
+        resp = client.unet().describe_firewall({'Limit': 10000000})
+        fw_items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(fw_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        fws = filter_by_create_time(fw_items, start_ts, end_ts)
+        for fw in fws:
+            if _stopped(stop_event):
+                return
+            fwid = fw.get('FWId')
+            if not fwid:
+                continue
+            name = fw.get('Name') or ''
+            if name in DEFAULT_FIREWALL_NAMES:
+                logger.info(f"[{loc_name}] 项目: {project_id} 防火墙 {fwid} ({name}) 为默认防火墙，不允许删除，跳过")
+                continue
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除防火墙: {fwid} ({name})...")
+                client.unet().delete_firewall({'FWId': fwid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除防火墙: {fwid} ({name}) 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除防火墙 {fwid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取防火墙列表失败: {e}")
+
+
 def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除网络 ACL - 先解除子网绑定再删除"""
     try:
@@ -821,9 +995,13 @@ DELETE_OPERATIONS = [
     ("NLB", delete_nlbs),
     ("EIP", delete_eips),
     ("UGN", delete_ugns),
+    ("PathX", delete_pathx),
+    ("GlobalSSH", delete_global_sshs),
+    ("GlobalRDP", delete_global_rdps),
     ("UWAN", delete_uwans),
     ("IPSecVPN", delete_ipsecvpns),
     ("SecurityGroup", delete_secgroups),
+    ("Firewall", delete_firewalls),
     ("ACL", delete_acls),
     ("Subnet", delete_subnets),
     ("VPC", delete_vpcs),
