@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 聚合资源删除脚本
-按顺序删除: uhost -> udisk -> natgw -> uni -> alb -> nlb -> eip -> ugn -> pathx -> globalsh -> globalrdp -> uwan -> ipsecvpn -> secgroup -> firewall -> acl -> subnet -> vpc
+按顺序删除: uhost -> udisk -> natgw -> uni -> alb -> nlb -> eip -> ugn -> pathx -> globalsh -> globalrdp -> uwan -> ipsecvpn -> secgroup -> firewall -> acl -> ipv6gw -> subnet -> vpc
 删除失败时跳过并记录日志
 """
 
@@ -897,6 +897,56 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
             logger.error(f"[{loc_name}] 获取ACL列表失败: {e}")
 
 
+def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+    """删除 IPv6 网关 - 先释放网关下的 IPv6 公网带宽再删除网关"""
+    try:
+        resp = client.ipv6gw().describe_ipv_6gateways({'Limit': 100})
+        gw_items = resp.get('Ipv6GatewayInfos', [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(gw_items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        gw_ids = [g['Ipv6GatewayId'] for g in filter_by_create_time(gw_items, start_ts, end_ts) if 'Ipv6GatewayId' in g]
+
+        # 第一步：释放网关下的 IPv6 公网带宽（依附于网关，须先释放）
+        for gwid in gw_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                attr_resp = client.ipv6gw().describe_ipv_6gateway_attribute({'Ipv6GatewayId': gwid, 'Limit': 100})
+                addrs = attr_resp.get('Ipv6AddressInfos', [])
+                bw_ids = [a['InternetBandwidthId'] for a in addrs if a.get('InternetBandwidthId')]
+                if bw_ids:
+                    for bwid in bw_ids:
+                        if _stopped(stop_event):
+                            return
+                        try:
+                            logger.info(f"[{loc_name}] 项目: {project_id} IPv6 网关 {gwid} 正在释放公网带宽: {bwid}...")
+                            client.ipv6gw().delete_ipv_6internet_bandwidth({'InternetBandwidthId': bwid})
+                            time.sleep(1)
+                            logger.info(f"[{loc_name}] 项目: {project_id} IPv6 网关 {gwid} 释放公网带宽: {bwid} 成功")
+                        except Exception as e:
+                            logger.warning(f"[{loc_name}] 项目: {project_id} IPv6 网关 {gwid} 释放公网带宽 {bwid} 失败: {e}")
+                else:
+                    logger.info(f"[{loc_name}] 项目: {project_id} IPv6 网关 {gwid} 没有公网带宽")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 项目: {project_id} 获取 IPv6 网关 {gwid} 详情失败: {e}")
+
+        # 第二步：删除 IPv6 网关
+        for gwid in gw_ids:
+            if _stopped(stop_event):
+                return
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 IPv6 网关: {gwid}...")
+                client.ipv6gw().delete_ipv_6gateway({'Ipv6GatewayId': gwid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除 IPv6 网关: {gwid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除 IPv6 网关 {gwid} 失败: {e}")
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取 IPv6 网关列表失败: {e}")
+
+
 def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
     """删除子网（先释放子网关联的内网 VIP）"""
     try:
@@ -1003,6 +1053,7 @@ DELETE_OPERATIONS = [
     ("SecurityGroup", delete_secgroups),
     ("Firewall", delete_firewalls),
     ("ACL", delete_acls),
+    ("IPv6GW", delete_ipv6gws),
     ("Subnet", delete_subnets),
     ("VPC", delete_vpcs),
 ]
