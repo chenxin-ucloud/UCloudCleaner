@@ -22,6 +22,8 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
         static_folder=os.path.join(os.path.dirname(__file__), "static"),
         static_url_path="",
     )
+    # 保持 dict 插入顺序输出 JSON（区域接口按 region 文件数组顺序返回给前端）
+    app.json.sort_keys = False
     manager = TaskManager(autostart=not testing)
 
     @app.route("/")

@@ -75,7 +75,7 @@ Entry point: `web/app.py` → `create_app()`.
 - `region.json` — production regions
 - `region_test.json` — test regions
 
-Format: `{"区域名": {"Region": "cn-bj2", "Zone": "cn-bj2-02"}}`
+Format: JSON array `[{"LocalName": "华北（北京2）可用区B", "Region": "cn-bj2", "Zone": "cn-bj2-02"}, ...]`; loaders convert it to `{LocalName: {Region, Zone}}` preserving file order
 
 Web (`web/task_manager.py`) reads from these files. The CLI (`sdk/delete_all_resources.py`) also reads from `../region/region.json`.
 

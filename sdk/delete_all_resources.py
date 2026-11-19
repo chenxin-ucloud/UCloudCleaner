@@ -1065,19 +1065,20 @@ def main():
 
     projects_config = _load_projects_config()
 
-    # 加载区域配置（统一从项目根目录 region/ 读取）
+    # 加载区域配置（统一从项目根目录 region/ 读取，数组格式）
     sdk_dir = os.path.dirname(os.path.abspath(__file__))
     region_file = os.path.join(sdk_dir, "..", "region", "region.json")
     with open(region_file, "r", encoding="utf-8") as f:
-        regions = json.load(f)
+        region_list = json.load(f)
 
     logger.info("=" * 60)
     logger.info("开始批量删除资源")
     logger.info("=" * 60)
 
-    for loc_name, loc in regions.items():
-        region = loc.get("Region")
-        zone = loc.get("Zone")
+    for item in region_list:
+        loc_name = item.get("LocalName")
+        region = item.get("Region")
+        zone = item.get("Zone")
         logger.info(f"\n处理区域: {loc_name} ({region})")
 
         for config in projects_config:

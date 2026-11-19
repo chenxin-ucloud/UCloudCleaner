@@ -24,11 +24,20 @@ _REGION_DIR = os.path.join(
 
 
 def _load_regions_for_env(env_name: str) -> dict:
+    """加载区域文件（数组格式），转为 {LocalName: {Region, Zone}} 有序字典。"""
     filename = "region_test.json" if env_name == "测试环境" else "region.json"
     with open(os.path.join(_REGION_DIR, filename), "r", encoding="utf-8") as f:
         data = json.load(f)
-    # 按名称（区域名）升序返回，保证前端与执行顺序一致
-    return dict(sorted(data.items()))
+    # 数组格式: [{"LocalName": ..., "Region": ..., "Zone": ...}, ...]
+    # 保持文件顺序返回，保证前端展示与执行顺序一致
+    regions = {}
+    for item in data:
+        name = item.get("LocalName")
+        region = item.get("Region")
+        zone = item.get("Zone")
+        if name and region and zone:
+            regions[name] = {"Region": region, "Zone": zone}
+    return regions
 
 
 def _redact_public_key(pk: str) -> str:

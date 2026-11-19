@@ -1,14 +1,17 @@
-{
-    "测试03可用区A(test03-01)": {
+[
+    {
+        "LocalName": "测试03可用区A",
         "Region": "test03",
         "Zone": "test03-01"
     },
-    "测试03可用区B(test03-02)": {
+    {
+        "LocalName": "测试03可用区B",
         "Region": "test03",
         "Zone": "test03-02"
     },
-    "测试05可用区A(test05-01)": {
+    {
+        "LocalName": "测试05可用区A",
         "Region": "test05",
         "Zone": "test05-01"
     }
-}
+]

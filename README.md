@@ -106,11 +106,11 @@ A：先确认任务状态为「running」；若仍无日志，按 F12 打开浏�
 - `region/region.json` — 正式环境可用区
 - `region/region_test.json` — 测试环境可用区
 
-格式（键为「中文可用区名(代码)」）：
+格式（JSON 数组，`LocalName` 为区域展示名，加载时转为 `{LocalName: {Region, Zone}}`）：
 ```json
-{
-  "香港可用区A(hk-01)": { "Region": "hk", "Zone": "hk-01" }
-}
+[
+  { "LocalName": "香港可用区B", "Region": "hk", "Zone": "hk-02" }
+]
 ```
 
 > 完整映射表可在 `region/zone-prod.json`、`region/zone-pre.json` 查看（本地文件，未纳入版本库）。修改 `region.json` / `region_test.json` 后 Web 版即时生效。
