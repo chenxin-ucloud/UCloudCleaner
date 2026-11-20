@@ -1,15 +1,5 @@
 [
     {
-        "LocalName": "华北（北京）可用区A",
-        "Region": "cn-bj1",
-        "Zone": "cn-bj1-01"
-    },
-    {
-        "LocalName": "香港可用区B",
-        "Region": "hk",
-        "Zone": "hk-02"
-    },
-    {
         "LocalName": "华北（北京2）可用区B",
         "Region": "cn-bj2",
         "Zone": "cn-bj2-02"
@@ -20,34 +10,19 @@
         "Zone": "cn-bj2-03"
     },
     {
-        "LocalName": "美国（洛杉矶）可用区A",
-        "Region": "us-ca",
-        "Zone": "us-ca-01"
+        "LocalName": "华北（北京2）可用区E",
+        "Region": "cn-bj2",
+        "Zone": "cn-bj2-05"
     },
     {
-        "LocalName": "华南（广州）可用区B",
-        "Region": "cn-gd",
-        "Zone": "cn-gd-02"
+        "LocalName": "华北（乌兰察布）可用区A",
+        "Region": "cn-wlcb",
+        "Zone": "cn-wlcb-01"
     },
     {
-        "LocalName": "华南（广州2）可用区A",
-        "Region": "cn-gd2",
-        "Zone": "cn-gd2-01"
-    },
-    {
-        "LocalName": "金融云-华东（上海）可用区A",
-        "Region": "cn-sh",
-        "Zone": "cn-sh-01"
-    },
-    {
-        "LocalName": "金融云-华东（上海）可用区B",
-        "Region": "cn-sh",
-        "Zone": "cn-sh-02"
-    },
-    {
-        "LocalName": "金融云-华东（上海）可用区C",
-        "Region": "cn-sh",
-        "Zone": "cn-sh-03"
+        "LocalName": "华北（乌兰察布）可用区C",
+        "Region": "cn-wlcb",
+        "Zone": "cn-wlcb-03"
     },
     {
         "LocalName": "华东（上海2）可用区A",
@@ -65,114 +40,14 @@
         "Zone": "cn-sh2-03"
     },
     {
-        "LocalName": "华北（北京2）可用区E",
-        "Region": "cn-bj2",
-        "Zone": "cn-bj2-05"
+        "LocalName": "金融云-华东（上海）可用区A",
+        "Region": "cn-sh",
+        "Zone": "cn-sh-01"
     },
     {
-        "LocalName": "美国（华盛顿）可用区A",
-        "Region": "us-ws",
-        "Zone": "us-ws-01"
-    },
-    {
-        "LocalName": "德国（法兰克福）可用区A",
-        "Region": "ge-fra",
-        "Zone": "ge-fra-01"
-    },
-    {
-        "LocalName": "韩国（首尔）可用区A",
-        "Region": "kr-seoul",
-        "Zone": "kr-seoul-01"
-    },
-    {
-        "LocalName": "新加坡可用区A",
-        "Region": "sg",
-        "Zone": "sg-01"
-    },
-    {
-        "LocalName": "俄罗斯（莫斯科）可用区A",
-        "Region": "rus-mosc",
-        "Zone": "rus-mosc-01"
-    },
-    {
-        "LocalName": "日本（东京）可用区A",
-        "Region": "jpn-tky",
-        "Zone": "jpn-tky-01"
-    },
-    {
-        "LocalName": "台湾（台北）可用区A",
-        "Region": "tw-tp",
-        "Zone": "tw-tp-01"
-    },
-    {
-        "LocalName": "阿联酋（迪拜）可用区A",
-        "Region": "uae-dubai",
-        "Zone": "uae-dubai-01"
-    },
-    {
-        "LocalName": "印度尼西亚（雅加达）可用区A",
-        "Region": "idn-jakarta",
-        "Zone": "idn-jakarta-01"
-    },
-    {
-        "LocalName": "印度（孟买）可用区A",
-        "Region": "ind-mumbai",
-        "Zone": "ind-mumbai-01"
-    },
-    {
-        "LocalName": "巴西（圣保罗）可用区A",
-        "Region": "bra-saopaulo",
-        "Zone": "bra-saopaulo-01"
-    },
-    {
-        "LocalName": "英国（伦敦）可用区A",
-        "Region": "uk-london",
-        "Zone": "uk-london-01"
-    },
-    {
-        "LocalName": "尼日利亚（拉各斯）可用区A",
-        "Region": "afr-nigeria",
-        "Zone": "afr-nigeria-01"
-    },
-    {
-        "LocalName": "越南（胡志明）可用区A",
-        "Region": "vn-sng",
-        "Zone": "vn-sng-01"
-    },
-    {
-        "LocalName": "华东（嘉兴）可用区A",
-        "Region": "cn-jx",
-        "Zone": "cn-jx-01"
-    },
-    {
-        "LocalName": "菲律宾（马尼拉）可用区A",
-        "Region": "ph-mnl",
-        "Zone": "ph-mnl-01"
-    },
-    {
-        "LocalName": "泰国（曼谷）可用区B",
-        "Region": "th-bkk",
-        "Zone": "th-bkk-02"
-    },
-    {
-        "LocalName": "华北（乌兰察布）可用区A",
-        "Region": "cn-wlcb",
-        "Zone": "cn-wlcb-01"
-    },
-    {
-        "LocalName": "新加坡可用区B",
-        "Region": "sg",
-        "Zone": "sg-02"
-    },
-    {
-        "LocalName": "华北（乌兰察布2）可用区A",
-        "Region": "cn-wlcb2",
-        "Zone": "cn-wlcb2-01"
-    },
-    {
-        "LocalName": "华北（乌兰察布）可用区C",
-        "Region": "cn-wlcb",
-        "Zone": "cn-wlcb-03"
+        "LocalName": "华南（广州）可用区B",
+        "Region": "cn-gd",
+        "Zone": "cn-gd-02"
     },
     {
         "LocalName": "西南（贵阳）可用区A",
@@ -180,19 +55,64 @@
         "Zone": "cn-guiyang1-01"
     },
     {
-        "LocalName": "美国（丹佛）可用区A",
-        "Region": "us-den",
-        "Zone": "us-den-01"
+        "LocalName": "香港可用区B",
+        "Region": "hk",
+        "Zone": "hk-02"
+    },
+    {
+        "LocalName": "台湾（台北）可用区A",
+        "Region": "tw-tp",
+        "Zone": "tw-tp-01"
+    },
+    {
+        "LocalName": "新加坡可用区A",
+        "Region": "sg",
+        "Zone": "sg-01"
+    },
+    {
+        "LocalName": "新加坡可用区B",
+        "Region": "sg",
+        "Zone": "sg-02"
+    },
+    {
+        "LocalName": "日本（东京）可用区A",
+        "Region": "jpn-tky",
+        "Zone": "jpn-tky-01"
+    },
+    {
+        "LocalName": "韩国（首尔）可用区A",
+        "Region": "kr-seoul",
+        "Zone": "kr-seoul-01"
+    },
+    {
+        "LocalName": "泰国（曼谷）可用区B",
+        "Region": "th-bkk",
+        "Zone": "th-bkk-02"
+    },
+    {
+        "LocalName": "印度尼西亚（雅加达）可用区A",
+        "Region": "idn-jakarta",
+        "Zone": "idn-jakarta-01"
+    },
+    {
+        "LocalName": "越南（胡志明）可用区A",
+        "Region": "vn-sng",
+        "Zone": "vn-sng-01"
+    },
+    {
+        "LocalName": "菲律宾（马尼拉）可用区A",
+        "Region": "ph-mnl",
+        "Zone": "ph-mnl-01"
+    },
+    {
+        "LocalName": "印度（孟买）可用区A",
+        "Region": "ind-mumbai",
+        "Zone": "ind-mumbai-01"
     },
     {
         "LocalName": "巴基斯坦（卡拉奇）可用区A",
         "Region": "pk-khi",
         "Zone": "pk-khi-01"
-    },
-    {
-        "LocalName": "俄罗斯（莫斯科）可用区B",
-        "Region": "rus-mosc",
-        "Zone": "rus-mosc-02"
     },
     {
         "LocalName": "乌兹别克斯坦（塔什干）可用区A",
@@ -205,28 +125,58 @@
         "Zone": "kz-ala-01"
     },
     {
+        "LocalName": "美国（丹佛）可用区A",
+        "Region": "us-den",
+        "Zone": "us-den-01"
+    },
+    {
+        "LocalName": "美国（洛杉矶）可用区A",
+        "Region": "us-ca",
+        "Zone": "us-ca-01"
+    },
+    {
+        "LocalName": "美国（华盛顿）可用区A",
+        "Region": "us-ws",
+        "Zone": "us-ws-01"
+    },
+    {
+        "LocalName": "巴西（圣保罗）可用区A",
+        "Region": "bra-saopaulo",
+        "Zone": "bra-saopaulo-01"
+    },
+    {
         "LocalName": "墨西哥（墨西哥城）可用区A",
         "Region": "mx-mex",
         "Zone": "mx-mex-01"
     },
     {
-        "LocalName": "香港可用区C",
-        "Region": "hk",
-        "Zone": "hk-03"
+        "LocalName": "俄罗斯（莫斯科）可用区A",
+        "Region": "rus-mosc",
+        "Zone": "rus-mosc-01"
     },
     {
-        "LocalName": "澳大利亚（悉尼）可用区A",
-        "Region": "au-syd",
-        "Zone": "au-syd-01"
+        "LocalName": "俄罗斯（莫斯科）可用区B",
+        "Region": "rus-mosc",
+        "Zone": "rus-mosc-02"
     },
     {
-        "LocalName": "沙特阿拉伯（利雅得）可用区A",
-        "Region": "sa-ruh",
-        "Zone": "sa-ruh-01"
+        "LocalName": "德国（法兰克福）可用区A",
+        "Region": "ge-fra",
+        "Zone": "ge-fra-01"
     },
     {
-        "LocalName": "南非（约翰内斯堡）可用区A",
-        "Region": "za-jnb",
-        "Zone": "za-jnb-01"
+        "LocalName": "英国（伦敦）可用区A",
+        "Region": "uk-london",
+        "Zone": "uk-london-01"
+    },
+    {
+        "LocalName": "阿联酋（迪拜）可用区A",
+        "Region": "uae-dubai",
+        "Zone": "uae-dubai-01"
+    },
+    {
+        "LocalName": "尼日利亚（拉各斯）可用区A",
+        "Region": "afr-nigeria",
+        "Zone": "afr-nigeria-01"
     }
 ]
