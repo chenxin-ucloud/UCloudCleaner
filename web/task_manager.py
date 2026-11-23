@@ -79,6 +79,7 @@ class Task:
     selected_regions: List[str] = field(default_factory=list)
     selected_resources: List[str] = field(default_factory=list)
     time_filter: Optional[dict] = None
+    cleanup_mode: str = "parallel"
     public_key: str = ""
     private_key: str = ""  # 进终态后由 TaskManager 立刻置空
     log_buffer: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -112,6 +113,7 @@ class Task:
             "selected_resources": list(self.selected_resources),
             "time_filter": self.time_filter,
             "time_filter_label": format_time_filter_label(self.time_filter),
+            "cleanup_mode": self.cleanup_mode,
             "public_key": _redact_public_key(self.public_key),
         }
 
@@ -173,6 +175,7 @@ class TaskManager:
                     log_sink=task,
                     stop_event=task.stop_event,
                     time_filter=task.time_filter,
+                    mode=task.cleanup_mode,
                 )
                 terminal = "stopped" if task.stop_event.is_set() else "succeeded"
             except Exception as e:

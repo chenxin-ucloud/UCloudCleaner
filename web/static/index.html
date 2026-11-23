@@ -59,6 +59,15 @@
       </fieldset>
 
       <fieldset>
+        <legend>清理模式</legend>
+        <div class="radio-row" id="cleanup-mode">
+          <label class="radio-item"><input type="radio" name="cleanup-mode" value="parallel" checked /> 并行</label>
+          <label class="radio-item"><input type="radio" name="cleanup-mode" value="zone_parallel" /> 可用区并行</label>
+          <label class="radio-item"><input type="radio" name="cleanup-mode" value="serial" /> 串行</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>时间范围</legend>
         <select id="time-filter">
           <option value="">全部</option>

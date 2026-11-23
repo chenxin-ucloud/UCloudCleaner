@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from sdk.delete_all_resources import DELETE_OPERATIONS, fetch_project_list, validate_credentials
-from sdk.runner_core import resolve_env_name
+from sdk.runner_core import CLEANUP_MODES, resolve_env_name
 from web import accounts
 from web.sse import stream_events
 from web.task_manager import Task, TaskManager, _load_regions_for_env
@@ -136,6 +136,10 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
         invalid_res = set(resources) - VALID_RESOURCE_NAMES
         if invalid_res:
             return f"未知资源类型: {sorted(invalid_res)}"
+        # 清理模式（可选，缺省 parallel）
+        cm = payload.get("cleanup_mode")
+        if cm is not None and cm not in CLEANUP_MODES:
+            return "cleanup_mode 必须是 parallel、zone_parallel 或 serial"
         # 时间范围过滤（可选）
         tf = payload.get("time_filter")
         if tf is not None:
@@ -181,6 +185,7 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
             selected_regions=list(payload["selected_regions"]),
             selected_resources=list(payload["selected_resources"]),
             time_filter=payload.get("time_filter"),
+            cleanup_mode=payload.get("cleanup_mode") or "parallel",
         )
         pos = manager.submit(task)
         return jsonify(task_id=task.task_id, position=pos)

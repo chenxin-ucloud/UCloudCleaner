@@ -57,6 +57,7 @@ function saveConfig() {
     timeFilter: state.timeFilter,
     customStart: state.customStart,
     customEnd: state.customEnd,
+    cleanupMode: getCleanupMode(),
     // 公私钥不持久化，存于服务端 accounts.json
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -74,6 +75,7 @@ function loadConfig() {
     state.timeFilter = data.timeFilter || "";
     state.customStart = data.customStart || "";
     state.customEnd = data.customEnd || "";
+    state.cleanupMode = data.cleanupMode || "parallel";
   } catch (e) {
     console.warn("loadConfig failed", e);
   }
@@ -652,6 +654,11 @@ function appendLog(taskId, item) {
 
 // ---------- 表单 ----------
 function bindForm() {
+  // 清理模式变化时持久化
+  document.querySelectorAll('input[name="cleanup-mode"]').forEach((radio) => {
+    radio.addEventListener("change", saveConfig);
+  });
+
   $("#account-select").addEventListener("change", async (e) => {
     state.selectedAccount = e.target.value;
     state.selectedRegions = new Set();
@@ -761,6 +768,17 @@ function toggleCustomTimeRange() {
   if (div) div.classList.toggle("hidden", state.timeFilter !== "custom");
 }
 
+function getCleanupMode() {
+  const sel = document.querySelector('input[name="cleanup-mode"]:checked');
+  return sel ? sel.value : "parallel";
+}
+
+function restoreCleanupMode() {
+  const mode = state.cleanupMode || "parallel";
+  const sel = document.querySelector(`input[name="cleanup-mode"][value="${mode}"]`);
+  if (sel) sel.checked = true;
+}
+
 async function onSubmit() {
   const err = $("#submit-error"); err.textContent = "";
   if (!state.selectedAccount) return err.textContent = "请选择账号";
@@ -781,6 +799,7 @@ async function onSubmit() {
     selected_regions: [...state.selectedRegions],
     selected_resources: [...state.selectedResources],
     time_filter: timeFilter,
+    cleanup_mode: getCleanupMode(),
   };
   if (!payload.project_ids.length) return err.textContent = "请至少选择 1 个项目";
   if (!payload.selected_regions.length) return err.textContent = "请至少勾选 1 个区域";
@@ -809,6 +828,8 @@ async function main() {
   const cs = $("#custom-start"); if (cs) cs.value = state.customStart || "";
   const ce = $("#custom-end"); if (ce) ce.value = state.customEnd || "";
   toggleCustomTimeRange();
+  // 恢复清理模式选择
+  restoreCleanupMode();
   await loadAccounts();
   await Promise.all([loadResources(), loadSnapshot()]);
   await loadRegions();

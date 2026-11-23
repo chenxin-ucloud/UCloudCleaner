@@ -259,6 +259,19 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
   cursor: pointer;
 }
 .account-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+/* 清理模式单选组：重置全局 input 样式 */
+.radio-row { display: flex; gap: 16px; margin-top: 4px; }
+.radio-item { display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
+.radio-row input[type="radio"] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+}
 .account-table th, .account-table td { padding: 8px; border-bottom: 1px solid #E5E7EB; text-align: left; vertical-align: middle; }
 .account-table th { color: #6B7280; font-weight: 500; font-size: 12px; }
 .account-table td.ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

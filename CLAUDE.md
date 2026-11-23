@@ -41,7 +41,9 @@ The core deletion engine. Key points:
 
 ### `sdk/runner_core.py`
 Scheduling loop shared by the Web worker:
-- `run_deletion_core(..., log_sink, stop_event)` — duck-typed `log_sink` (any object with `put(dict)`)
+- `run_deletion_core(..., log_sink, stop_event, mode)` — duck-typed `log_sink` (any object with `put(dict)`)
+- `mode`: `parallel`（默认，所有子任务并行）| `zone_parallel`（可用区间并行，区内串行）| `serial`（三层串行）；子任务 = (可用区, 项目)，并发上限 `PARALLEL_MAX_WORKERS = 10`
+- `GLOBAL_RESOURCE_NAMES`（UGN/PathX/GlobalSSH/GlobalRDP，项目级全局资源）在并行模式下按 `project_id` 加锁串行化，避免重复删除
 - `resolve_api_url(env_name, explicit)` — auto-maps "测试环境" + empty URL to `http://api-test03.ucloudadmin.com`
 
 ### `web/` — Flask + native HTML/CSS/JS
@@ -51,7 +53,7 @@ Entry point: `web/app.py` → `create_app()`.
 - `GET /api/regions?env=prod|test` — loads `region/region.json` or `region_test.json`
 - `GET /api/resources` — returns `[name for name, _ in DELETE_OPERATIONS]`
 - `POST /api/projects` — calls `fetch_project_list()`, returns ordered list
-- `POST /api/tasks` — validates payload, creates `Task`, submits to `TaskManager`
+- `POST /api/tasks` — validates payload (incl. optional `cleanup_mode` ∈ parallel/zone_parallel/serial, 缺省 parallel), creates `Task`, submits to `TaskManager`
 - `GET /api/tasks/<id>/stream` — SSE stream with state + log replay + incremental logs + heartbeat
 
 **Task queue:** `web/task_manager.py` — single worker thread, FIFO serial execution.
