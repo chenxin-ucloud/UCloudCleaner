@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterable, List, Optional
 
-from sdk.delete_all_resources import DELETE_OPERATIONS, get_client
+from sdk.delete_all_resources import DELETE_OPERATIONS, LIST_CONCURRENCY, get_client
 
 
 TEST_API_URL = "http://api-test03.ucloudadmin.com"
@@ -87,11 +87,13 @@ def _run_subtasks(
     end_ts,
     global_locks: dict,
     global_locks_guard: threading.Lock,
+    item_limit: int = 1,
 ):
     """一个 job 内按顺序执行若干子任务。
 
     zone_parallel 模式下为一个可用区下的全部项目；parallel 模式下为单个 (可用区, 项目)。
-    每个子任务创建独立 Client，按 selected_ops 顺序串行执行（资源依赖顺序保留在子任务内部）。
+    每个子任务创建独立 Client，按 selected_ops 顺序串行执行（资源依赖顺序保留在子任务内部）；
+    每个资源类型内部按 item_limit 并发删除列表项（1 = 串行）。
     """
     for loc_name, loc, project_id in subtasks:
         if stop_event.is_set():
@@ -113,9 +115,9 @@ def _run_subtasks(
                     with _project_global_lock(global_locks, global_locks_guard, project_id):
                         if stop_event.is_set():
                             return
-                        delete_func(client, loc_name, region, zone, project_id, stop_event, start_ts, end_ts)
+                        delete_func(client, loc_name, region, zone, project_id, stop_event, start_ts, end_ts, item_limit)
                 else:
-                    delete_func(client, loc_name, region, zone, project_id, stop_event, start_ts, end_ts)
+                    delete_func(client, loc_name, region, zone, project_id, stop_event, start_ts, end_ts, item_limit)
             except Exception as e:
                 _log(log_sink, "ERROR",
                      f"[{loc_name}] 处理 {resource_name} 时发生错误: {e}")
@@ -154,6 +156,9 @@ def run_deletion_core(
     - serial: 子任务一个接一个执行（历史行为，三层循环）
     - zone_parallel: 每个可用区一个线程，区内按项目串行，区与区并行
     - parallel: 每个子任务独立提交线程池，全部并行（池上限 PARALLEL_MAX_WORKERS）
+
+    parallel/zone_parallel 模式下，每个资源类型内部还按 LIST_CONCURRENCY 并发删除列表项
+    （如多台 UHost 分批并发删除）；serial 模式列表内保持串行。
     """
     selected_regions = set(selected_regions)
     selected_resources = set(selected_resources)
@@ -220,6 +225,8 @@ def run_deletion_core(
                     selected_ops=selected_ops, log_sink=log_sink, stop_event=stop_event,
                     start_ts=start_ts, end_ts=end_ts,
                     global_locks=global_locks, global_locks_guard=global_locks_guard,
+                    # 并行模式：资源列表内也按 LIST_CONCURRENCY 并发删除
+                    item_limit=LIST_CONCURRENCY,
                 )
         finally:
             # 停止后：已排队未开始的子任务取消；运行中的在检查点收尾

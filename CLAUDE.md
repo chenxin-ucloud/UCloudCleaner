@@ -36,6 +36,7 @@ The core deletion engine. Key points:
 - `get_client(region, project_id, public_key, private_key, base_url=None)` — constructs the UCloud `Client`; `base_url` is only set for the test environment (`http://api-test03.ucloudadmin.com`)
 - `fetch_project_list(public_key, private_key, base_url=None)` — returns project list sorted by `CreateTime` ascending; format `[{"project_id": "...", "name": "...", "create_time": 123}, ...]`
 - `DELETE_OPERATIONS` — module-level list of `(resource_name, delete_func)` tuples; Web filters this list based on user selection
+- delete 函数统一签名 `(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1)`；`item_limit` > 1 时列表内并发删除（`_for_each_concurrent`），多阶段资源（UGN/PathX/IPSecVPN 等）阶段间仍严格顺序
 - `logger` has **no handlers at module level** — Web attaches `BufferHandler`; CLI callers call `setup_file_logging()`
 - Deletion order matters: UHost → UDisk (15-second wait after UHost to let disks detach) → NATGW → ... → VPC
 
@@ -43,6 +44,7 @@ The core deletion engine. Key points:
 Scheduling loop shared by the Web worker:
 - `run_deletion_core(..., log_sink, stop_event, mode)` — duck-typed `log_sink` (any object with `put(dict)`)
 - `mode`: `parallel`（默认，所有子任务并行）| `zone_parallel`（可用区间并行，区内串行）| `serial`（三层串行）；子任务 = (可用区, 项目)，并发上限 `PARALLEL_MAX_WORKERS = 10`
+- 并行模式下，每个 delete 函数内部还按 `LIST_CONCURRENCY = 5` 并发删除资源列表项（`item_limit` 参数，串行模式为 1）
 - `GLOBAL_RESOURCE_NAMES`（UGN/PathX/GlobalSSH/GlobalRDP，项目级全局资源）在并行模式下按 `project_id` 加锁串行化，避免重复删除
 - `resolve_api_url(env_name, explicit)` — auto-maps "测试环境" + empty URL to `http://api-test03.ucloudadmin.com`
 

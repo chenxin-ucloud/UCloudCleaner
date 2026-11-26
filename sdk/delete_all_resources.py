@@ -6,9 +6,11 @@
 """
 
 from ucloud.client import Client
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import json
 import os
+import threading
 import time
 
 # 创建 logger（不在模块级别添加任何 handlers，由调用方负责配置）
@@ -18,6 +20,32 @@ logger.setLevel(logging.INFO)
 # 禁用 ucloud 库的日志
 ucloud_logger = logging.getLogger("ucloud")
 ucloud_logger.disabled = True
+
+# 资源列表内并发删除上限（runner_core 仅在并行清理模式下传入该值，串行模式传 1）
+LIST_CONCURRENCY = 5
+
+
+def _for_each_concurrent(items, worker, stop_event, limit=LIST_CONCURRENCY):
+    """对列表内各项并发执行 worker(item)，并发上限 limit。
+
+    每个 worker 内部自行处理异常与日志（与串行逐项逻辑一致）。
+    stop_event 置位后不再启动新项；已启动的项在各自检查点收尾。
+    limit <= 1 时退化为串行。
+    """
+    if limit <= 1:
+        for item in items:
+            if _stopped(stop_event):
+                return
+            worker(item)
+        return
+    executor = ThreadPoolExecutor(max_workers=limit)
+    try:
+        for item in items:
+            if _stopped(stop_event):
+                break
+            executor.submit(worker, item)
+    finally:
+        executor.shutdown(wait=True, cancel_futures=_stopped(stop_event))
 
 
 def _parse_create_time(raw):
@@ -184,7 +212,7 @@ def _stopped(stop_event):
     return stop_event is not None and stop_event.is_set()
 
 
-def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UHost 实例"""
     try:
         resp = client.uhost().describe_uhost_instance()
@@ -194,8 +222,9 @@ def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, s
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         uhosts = [uhost['UHostId'] for uhost in filter_by_create_time(uhost_items, start_ts, end_ts) if 'UHostId' in uhost]
-        terminated_any = False
-        for uhostid in uhosts:
+        terminated_any = threading.Event()
+
+        def _delete_one(uhostid):
             if _stopped(stop_event):
                 return
             try:
@@ -211,15 +240,17 @@ def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, s
                         "ReleaseUDisk": "true",
                     })
                     time.sleep(1)
-                    terminated_any = True
+                    terminated_any.set()
                     logger.info(f"[{loc_name}] 项目:{project_id} 下的UHost: {uhostid} 已删除")
                 else:
                     logger.warning(f"[{loc_name}] 项目:{project_id} UHost: {uhostid} 状态为 {state}，跳过删除")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除UHost {uhostid} 失败: {e}")
 
+        _for_each_concurrent(uhosts, _delete_one, stop_event, item_limit)
+
         # UHost 销毁后云端异步卸载关联数据盘，等待一段时间避免后续删除 UDisk 时报错
-        if terminated_any:
+        if terminated_any.is_set():
             wait_seconds = 15
             logger.info(f"[{loc_name}] 项目:{project_id} 等待 {wait_seconds} 秒，确保数据盘完成卸载...")
             _interruptible_sleep(wait_seconds, stop_event)
@@ -227,7 +258,7 @@ def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, s
         logger.error(f"[{loc_name}] 获取UHost列表失败: {e}")
 
 
-def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UDisk 实例"""
     try:
         resp = client.udisk().describe_udisk()
@@ -237,9 +268,8 @@ def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, s
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         udisks = [udisk['UDiskId'] for udisk in filter_by_create_time(udisk_items, start_ts, end_ts) if 'UDiskId' in udisk]
-        for udiskid in udisks:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(udiskid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UDisk: {udiskid}...")
                 client.udisk().delete_udisk({'UDiskId': udiskid, "Zone": zone})
@@ -247,11 +277,13 @@ def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, s
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UDisk: {udiskid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除UDisk {udiskid} 失败: {e}")
+
+        _for_each_concurrent(udisks, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取UDisk列表失败: {e}")
 
 
-def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 NAT 网关"""
     try:
         resp = client.vpc().describe_natgw()
@@ -261,9 +293,8 @@ def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, s
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         natgws = [natgw['NATGWId'] for natgw in filter_by_create_time(natgw_items, start_ts, end_ts) if 'NATGWId' in natgw]
-        for natgwid in natgws:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(natgwid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 NATGW: {natgwid}...")
                 client.vpc().delete_natgw({'NATGWId': natgwid, "ReleaseEip": "true"})
@@ -271,11 +302,13 @@ def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, s
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 NATGW: {natgwid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除NATGW {natgwid} 失败: {e}")
+
+        _for_each_concurrent(natgws, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取NATGW列表失败: {e}")
 
 
-def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UNI 虚拟网卡"""
     try:
         resp = client.vpc().describe_network_interface()
@@ -285,9 +318,8 @@ def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         unis = [uni['InterfaceId'] for uni in filter_by_create_time(uni_items, start_ts, end_ts) if 'InterfaceId' in uni]
-        for uniid in unis:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(uniid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UNI: {uniid}...")
                 client.vpc().delete_network_interface({'InterfaceId': uniid})
@@ -295,11 +327,13 @@ def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UNI: {uniid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除UNI {uniid} 失败: {e}")
+
+        _for_each_concurrent(unis, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取UNI列表失败: {e}")
 
 
-def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 ALB 负载均衡"""
     try:
         resp = client.ulb().describe_load_balancers()
@@ -309,9 +343,8 @@ def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         loadbalancers = [lb['LoadBalancerId'] for lb in filter_by_create_time(lb_items, start_ts, end_ts) if 'LoadBalancerId' in lb]
-        for lbid in loadbalancers:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(lbid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 ALB: {lbid}...")
                 client.ulb().delete_load_balancer({'LoadBalancerId': lbid})
@@ -319,11 +352,13 @@ def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 ALB: {lbid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除ALB {lbid} 失败: {e}")
+
+        _for_each_concurrent(loadbalancers, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取ALB列表失败: {e}")
 
 
-def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 NLB 网络负载均衡"""
     try:
         resp = client.nlb().describe_network_load_balancers()
@@ -333,9 +368,8 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         nlbs = [lb['NetworkLoadBalancerId'] for lb in filter_by_create_time(nlb_items, start_ts, end_ts) if 'NetworkLoadBalancerId' in lb]
-        for nlbid in nlbs:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(nlbid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 NLB: {nlbid}...")
                 client.nlb().delete_network_load_balancer({'NetworkLoadBalancerId': nlbid})
@@ -343,6 +377,8 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 NLB: {nlbid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除NLB {nlbid} 失败: {e}")
+
+        _for_each_concurrent(nlbs, _delete_one, stop_event, item_limit)
     except Exception as e:
         error_msg = str(e)
         if 'Service unavailable' in error_msg or '150' in error_msg:
@@ -351,7 +387,7 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, sta
             logger.error(f"[{loc_name}] 获取NLB列表失败: {e}")
 
 
-def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UGN 云联网"""
     try:
         # 查询 UGN 列表
@@ -365,9 +401,7 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
         ugn_ids = [ugn['UGNID'] for ugn in ugns if 'UGNID' in ugn]
 
         # 第一步：删除 UGN 绑定的带宽包
-        for ugnid in ugn_ids:
-            if _stopped(stop_event):
-                return
+        def _delete_bw_packages(ugnid):
             try:
                 bw_resp = client.ugn().get_simple_ugn_bw_packages({'UGNID': ugnid})
                 bw_packages = bw_resp.get('BwPackages', [])
@@ -396,10 +430,10 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 带宽包列表失败: {e}")
 
+        _for_each_concurrent(ugn_ids, _delete_bw_packages, stop_event, item_limit)
+
         # 第二步：清理 UGN 路由策略（策略依附于 UGN，须在解绑网络实例前清理）
-        for ugnid in ugn_ids:
-            if _stopped(stop_event):
-                return
+        def _delete_route_policies(ugnid):
             try:
                 policies_resp = client.ugn().describe_simple_ugn({'UGNID': ugnid})
                 policies = policies_resp.get('Policies', [])
@@ -418,10 +452,10 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 路由策略列表失败: {e}")
 
+        _for_each_concurrent(ugn_ids, _delete_route_policies, stop_event, item_limit)
+
         # 第三步：解绑 UGN 绑定的网络实例
-        for ugnid in ugn_ids:
-            if _stopped(stop_event):
-                return
+        def _detach_networks(ugnid):
             try:
                 # 获取 UGN 绑定的网络实例
                 networks_resp = client.ugn().describe_simple_ugn({'UGNID': ugnid})
@@ -445,10 +479,10 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 UGN {ugnid} 网络实例列表失败: {e}")
 
+        _for_each_concurrent(ugn_ids, _detach_networks, stop_event, item_limit)
+
         # 第四步：删除所有 UGN
-        for ugnid in ugn_ids:
-            if _stopped(stop_event):
-                return
+        def _delete_ugn(ugnid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UGN: {ugnid}...")
                 # 使用 invoke 方法调用 DelUGN
@@ -457,11 +491,13 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UGN: {ugnid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除UGN {ugnid} 失败: {e}")
+
+        _for_each_concurrent(ugn_ids, _delete_ugn, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取UGN列表失败: {e}")
 
 
-def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 PathX 资源：UGA 加速配置 -> UPath 加速线路 -> SSL 证书 -> UGA3 实例"""
     # 第一步：删除 UGA 加速配置（依附 UPath 线路和 SSL 证书，须先删除）
     try:
@@ -472,9 +508,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         uga_ids = [u['UGAId'] for u in filter_by_create_time(uga_items, start_ts, end_ts) if 'UGAId' in u]
-        for ugaid in uga_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_uga(ugaid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UGA 加速配置: {ugaid}...")
                 client.pathx().delete_uga_instance({'UGAId': ugaid})
@@ -482,6 +517,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UGA 加速配置: {ugaid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 UGA 加速配置 {ugaid} 失败: {e}")
+
+        _for_each_concurrent(uga_ids, _delete_uga, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 UGA 加速配置列表失败: {e}")
 
@@ -494,9 +531,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         upath_ids = [u['UPathId'] for u in filter_by_create_time(upath_items, start_ts, end_ts) if 'UPathId' in u]
-        for upathid in upath_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_upath(upathid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UPath 加速线路: {upathid}...")
                 client.pathx().delete_upath({'UPathId': upathid})
@@ -504,6 +540,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UPath 加速线路: {upathid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 UPath 加速线路 {upathid} 失败: {e}")
+
+        _for_each_concurrent(upath_ids, _delete_upath, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 UPath 加速线路列表失败: {e}")
 
@@ -516,9 +554,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         ssl_ids = [s['SSLId'] for s in filter_by_create_time(ssl_items, start_ts, end_ts) if 'SSLId' in s]
-        for sslid in ssl_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_ssl(sslid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 PathX SSL 证书: {sslid}...")
                 client.pathx().delete_path_xssl({'SSLId': sslid})
@@ -526,6 +563,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 PathX SSL 证书: {sslid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 PathX SSL 证书 {sslid} 失败: {e}")
+
+        _for_each_concurrent(ssl_ids, _delete_ssl, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 PathX SSL 证书列表失败: {e}")
 
@@ -538,9 +577,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         uga3_ids = [u['InstanceId'] for u in filter_by_create_time(uga3_items, start_ts, end_ts) if 'InstanceId' in u]
-        for iid in uga3_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_uga3(iid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 UGA3 实例: {iid}...")
                 client.pathx().delete_uga_3instance({'InstanceId': iid})
@@ -548,11 +586,13 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 UGA3 实例: {iid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 UGA3 实例 {iid} 失败: {e}")
+
+        _for_each_concurrent(uga3_ids, _delete_uga3, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 UGA3 实例列表失败: {e}")
 
 
-def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 GlobalSSH 实例"""
     try:
         resp = client.pathx().describe_global_ssh_instance()
@@ -562,9 +602,8 @@ def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=No
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         ssh_ids = [s['InstanceId'] for s in filter_by_create_time(ssh_items, start_ts, end_ts) if 'InstanceId' in s]
-        for iid in ssh_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(iid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 GlobalSSH 实例: {iid}...")
                 client.pathx().delete_global_ssh_instance({'InstanceId': iid})
@@ -572,11 +611,13 @@ def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=No
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 GlobalSSH 实例: {iid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 GlobalSSH 实例 {iid} 失败: {e}")
+
+        _for_each_concurrent(ssh_ids, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 GlobalSSH 实例列表失败: {e}")
 
 
-def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 GlobalRDP 实例（SDK 未封装，使用 invoke 调用 API）"""
     try:
         resp = client.pathx().invoke('DescribeGlobalRDPInstance', {'ProjectId': project_id})
@@ -586,9 +627,8 @@ def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=No
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         rdp_ids = [r['InstanceId'] for r in filter_by_create_time(rdp_items, start_ts, end_ts) if 'InstanceId' in r]
-        for iid in rdp_ids:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(iid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 GlobalRDP 实例: {iid}...")
                 client.pathx().invoke('DeleteGlobalRDPInstance', {'ProjectId': project_id, 'InstanceId': iid})
@@ -596,11 +636,13 @@ def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=No
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 GlobalRDP 实例: {iid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 GlobalRDP 实例 {iid} 失败: {e}")
+
+        _for_each_concurrent(rdp_ids, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 GlobalRDP 实例列表失败: {e}")
 
 
-def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 EIP 弹性IP - 先解绑再删除"""
     try:
         resp = client.unet().describe_eip()
@@ -610,12 +652,11 @@ def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         eips = filter_by_create_time(eip_items, start_ts, end_ts)
-        for eip in eips:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(eip):
             eipid = eip.get('EIPId')
             if not eipid:
-                continue
+                return
             try:
                 # 检查 EIP 绑定关系
                 resource = eip.get('Resource', {})
@@ -643,7 +684,7 @@ def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, sta
                         logger.info(f"[{loc_name}] 项目: {project_id} EIP {eipid} 解绑成功")
                     except Exception as e:
                         logger.warning(f"[{loc_name}] 项目: {project_id} EIP {eipid} 解绑失败: {e}")
-                        continue
+                        return
 
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 EIP: {eipid}...")
                 client.unet().release_eip({'EIPId': eipid})
@@ -651,11 +692,13 @@ def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 EIP: {eipid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除EIP {eipid} 失败: {e}")
+
+        _for_each_concurrent(eips, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取EIP列表失败: {e}")
 
 
-def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UWAN 资源 - CE网关和POPGW虚拟路由器"""
     # 第一步：删除 CE 网关
     try:
@@ -669,9 +712,8 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
 
         if ce_gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(ce_gateways)} 个 CE 网关: {ce_gateways}")
-            for vpnid in ce_gateways:
-                if _stopped(stop_event):
-                    return
+
+            def _delete_ce(vpnid):
                 try:
                     logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 CE 网关: {vpnid}...")
                     client.uwsc().invoke('DeleteCEGateway', {'VPNId': vpnid, 'Backend': 'UWSC'})
@@ -679,6 +721,8 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
                     logger.info(f"[{loc_name}] 项目: {project_id} 删除 CE 网关: {vpnid} 成功")
                 except Exception as e:
                     logger.error(f"[{loc_name}] 删除CE网关 {vpnid} 失败: {e}")
+
+            _for_each_concurrent(ce_gateways, _delete_ce, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取CE网关列表失败: {e}")
 
@@ -694,9 +738,8 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
 
         if popgws:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(popgws)} 个 POPGW: {popgws}")
-            for popgwid in popgws:
-                if _stopped(stop_event):
-                    return
+
+            def _delete_popgw(popgwid):
                 try:
                     logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 POPGW: {popgwid}...")
                     client.uwsc().invoke('DeletePOPGW', {'PopGwId': popgwid, 'Backend': 'UWSC'})
@@ -704,11 +747,13 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
                     logger.info(f"[{loc_name}] 项目: {project_id} 删除 POPGW: {popgwid} 成功")
                 except Exception as e:
                     logger.error(f"[{loc_name}] 删除POPGW {popgwid} 失败: {e}")
+
+            _for_each_concurrent(popgws, _delete_popgw, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取POPGW列表失败: {e}")
 
 
-def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 IPSecVPN 资源 - 隧道、VPN网关和客户VPN网关"""
     # 第一步：删除 VPN 隧道（隧道依附于 VPN 网关，须先删除）
     try:
@@ -722,9 +767,8 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
         if tunnels:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(tunnels)} 条 VPN 隧道: {tunnels}")
-            for tunnelid in tunnels:
-                if _stopped(stop_event):
-                    return
+
+            def _delete_tunnel(tunnelid):
                 try:
                     logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 VPN 隧道: {tunnelid}...")
                     client.ipsecvpn().delete_vpn_tunnel({'VPNTunnelId': tunnelid})
@@ -732,6 +776,8 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
                     logger.info(f"[{loc_name}] 项目: {project_id} 删除 VPN 隧道: {tunnelid} 成功")
                 except Exception as e:
                     logger.error(f"[{loc_name}] 删除VPN隧道 {tunnelid} 失败: {e}")
+
+            _for_each_concurrent(tunnels, _delete_tunnel, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取VPN隧道列表失败: {e}")
 
@@ -747,9 +793,8 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
         if gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(gateways)} 个 VPN 网关: {gateways}")
-            for gwid in gateways:
-                if _stopped(stop_event):
-                    return
+
+            def _delete_gateway(gwid):
                 try:
                     logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 VPN 网关: {gwid}...")
                     client.ipsecvpn().delete_vpn_gateway({'VPNGatewayId': gwid, 'ReleaseEip': True})
@@ -757,6 +802,8 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
                     logger.info(f"[{loc_name}] 项目: {project_id} 删除 VPN 网关: {gwid} 成功")
                 except Exception as e:
                     logger.error(f"[{loc_name}] 删除VPN网关 {gwid} 失败: {e}")
+
+            _for_each_concurrent(gateways, _delete_gateway, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取VPN网关列表失败: {e}")
 
@@ -772,9 +819,8 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
         if remote_gateways:
             logger.info(f"[{loc_name}] 项目: {project_id} 找到 {len(remote_gateways)} 个客户 VPN 网关: {remote_gateways}")
-            for rgwid in remote_gateways:
-                if _stopped(stop_event):
-                    return
+
+            def _delete_remote(rgwid):
                 try:
                     logger.info(f"[{loc_name}] 项目: {project_id} 正在删除客户 VPN 网关: {rgwid}...")
                     client.ipsecvpn().delete_remote_vpn_gateway({'RemoteVPNGatewayId': rgwid})
@@ -782,11 +828,13 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
                     logger.info(f"[{loc_name}] 项目: {project_id} 删除客户 VPN 网关: {rgwid} 成功")
                 except Exception as e:
                     logger.error(f"[{loc_name}] 删除客户VPN网关 {rgwid} 失败: {e}")
+
+            _for_each_concurrent(remote_gateways, _delete_remote, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取客户VPN网关列表失败: {e}")
 
 
-def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除安全组"""
     try:
         resp = client.vpc().describe_sec_group()
@@ -796,9 +844,8 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         secgroups = [sg['SecGroupId'] for sg in filter_by_create_time(secgroup_items, start_ts, end_ts) if 'SecGroupId' in sg]
-        for sgid in secgroups:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(sgid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除安全组: {sgid}...")
                 client.vpc().delete_sec_group({'SecGroupId': [sgid]})
@@ -806,6 +853,8 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除安全组: {sgid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除安全组 {sgid} 失败: {e}")
+
+        _for_each_concurrent(secgroups, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取安全组列表失败: {e}")
 
@@ -814,7 +863,7 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
 DEFAULT_FIREWALL_NAMES = {"Web服务器推荐(22，3389，80，443)", "非Web服务器推荐(22，3389)"}
 
 
-def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除防火墙 - 跳过默认防火墙（以 name 唯一标识判定，不允许删除）"""
     try:
         resp = client.unet().describe_firewall({'Limit': 10000000})
@@ -824,16 +873,15 @@ def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         fws = filter_by_create_time(fw_items, start_ts, end_ts)
-        for fw in fws:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(fw):
             fwid = fw.get('FWId')
             if not fwid:
-                continue
+                return
             name = fw.get('Name') or ''
             if name in DEFAULT_FIREWALL_NAMES:
                 logger.info(f"[{loc_name}] 项目: {project_id} 防火墙 {fwid} ({name}) 为默认防火墙，不允许删除，跳过")
-                continue
+                return
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除防火墙: {fwid} ({name})...")
                 client.unet().delete_firewall({'FWId': fwid})
@@ -841,11 +889,13 @@ def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除防火墙: {fwid} ({name}) 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除防火墙 {fwid} 失败: {e}")
+
+        _for_each_concurrent(fws, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取防火墙列表失败: {e}")
 
 
-def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除网络 ACL - 先解除子网绑定再删除"""
     try:
         resp = client.vpc().describe_network_acl()
@@ -856,12 +906,11 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         acls = filter_by_create_time(acl_items, start_ts, end_ts)
-        for acl in acls:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(acl):
             aclid = acl.get('AclId')
             if not aclid:
-                continue
+                return
             try:
                 # 先解除关联的子网绑定
                 associations = acl.get('Associations', [])
@@ -889,6 +938,8 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 ACL: {aclid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除ACL {aclid} 失败: {e}")
+
+        _for_each_concurrent(acls, _delete_one, stop_event, item_limit)
     except Exception as e:
         error_msg = str(e)
         if 'Service unavailable' in error_msg or '150' in error_msg:
@@ -897,7 +948,7 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
             logger.error(f"[{loc_name}] 获取ACL列表失败: {e}")
 
 
-def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 IPv6 网关 - 先释放网关下的 IPv6 公网带宽再删除网关"""
     try:
         resp = client.ipv6gw().describe_ipv_6gateways({'Limit': 100})
@@ -909,9 +960,7 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
         gw_ids = [g['Ipv6GatewayId'] for g in filter_by_create_time(gw_items, start_ts, end_ts) if 'Ipv6GatewayId' in g]
 
         # 第一步：释放网关下的 IPv6 公网带宽（依附于网关，须先释放）
-        for gwid in gw_ids:
-            if _stopped(stop_event):
-                return
+        def _release_bw(gwid):
             try:
                 attr_resp = client.ipv6gw().describe_ipv_6gateway_attribute({'Ipv6GatewayId': gwid, 'Limit': 100})
                 addrs = attr_resp.get('Ipv6AddressInfos', [])
@@ -932,10 +981,10 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
             except Exception as e:
                 logger.error(f"[{loc_name}] 项目: {project_id} 获取 IPv6 网关 {gwid} 详情失败: {e}")
 
+        _for_each_concurrent(gw_ids, _release_bw, stop_event, item_limit)
+
         # 第二步：删除 IPv6 网关
-        for gwid in gw_ids:
-            if _stopped(stop_event):
-                return
+        def _delete_gw(gwid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除 IPv6 网关: {gwid}...")
                 client.ipv6gw().delete_ipv_6gateway({'Ipv6GatewayId': gwid})
@@ -943,11 +992,13 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 IPv6 网关: {gwid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除 IPv6 网关 {gwid} 失败: {e}")
+
+        _for_each_concurrent(gw_ids, _delete_gw, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取 IPv6 网关列表失败: {e}")
 
 
-def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除子网（先释放子网关联的内网 VIP）"""
     try:
         resp = client.vpc().describe_subnet()
@@ -962,9 +1013,8 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, 
 
         # 第一步：查询并释放内网 VIP（VIP 依附于子网，须先释放才能删除子网）
         vpc_ids = {subnet.get('VPCId') for subnet in subnets if 'VPCId' in subnet}
-        for vpcid in vpc_ids:
-            if _stopped(stop_event):
-                return
+
+        def _release_vips(vpcid):
             try:
                 vip_resp = client.vpc().describe_vip({'VPCId': vpcid})
                 vips = vip_resp.get('VIPSet', [])
@@ -985,10 +1035,10 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, 
             except Exception as e:
                 logger.error(f"[{loc_name}] 获取 VPC {vpcid} 内网 VIP 列表失败: {e}")
 
+        _for_each_concurrent(sorted(vpc_ids), _release_vips, stop_event, item_limit)
+
         # 第二步：删除子网
-        for subnetid in subnet_ids:
-            if _stopped(stop_event):
-                return
+        def _delete_subnet(subnetid):
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除子网: {subnetid}...")
                 client.vpc().delete_subnet({'SubnetId': subnetid})
@@ -996,11 +1046,13 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, 
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除子网: {subnetid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除子网 {subnetid} 失败: {e}")
+
+        _for_each_concurrent(subnet_ids, _delete_subnet, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取子网列表失败: {e}")
 
 
-def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None):
+def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 VPC"""
     try:
         resp = client.vpc().describe_vpc()
@@ -1010,9 +1062,8 @@ def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, sta
             if n:
                 logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
         vpcs = [vpc['VPCId'] for vpc in filter_by_create_time(vpc_items, start_ts, end_ts) if 'VPCId' in vpc]
-        for vpcid in vpcs:
-            if _stopped(stop_event):
-                return
+
+        def _delete_one(vpcid):
             try:
                 # 先删除 VPC 互通
                 try:
@@ -1031,6 +1082,8 @@ def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, sta
                 logger.info(f"[{loc_name}] 项目: {project_id} 删除 VPC: {vpcid} 成功")
             except Exception as e:
                 logger.error(f"[{loc_name}] 删除VPC {vpcid} 失败: {e}")
+
+        _for_each_concurrent(vpcs, _delete_one, stop_event, item_limit)
     except Exception as e:
         logger.error(f"[{loc_name}] 获取VPC列表失败: {e}")
 
