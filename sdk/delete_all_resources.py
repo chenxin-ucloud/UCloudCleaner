@@ -998,6 +998,31 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
         logger.error(f"[{loc_name}] 获取 IPv6 网关列表失败: {e}")
 
 
+def delete_app_repos(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
+    """删除应用仓库加速实例（UAAA）。实例绑定 VPC，须在 VPC 之前删除。"""
+    try:
+        resp = client.uaaa().describe_app_repo()
+        items = resp.get("DataSet", [])
+        if start_ts is not None or end_ts is not None:
+            n = count_unknown_create_time(items)
+            if n:
+                logger.warning(f"[{loc_name}] 项目:{project_id} 有 {n} 项无法按时间判定，已纳入删除范围")
+        app_repos = [it['InstanceId'] for it in filter_by_create_time(items, start_ts, end_ts) if 'InstanceId' in it]
+
+        def _delete_one(iid):
+            try:
+                logger.info(f"[{loc_name}] 项目: {project_id} 正在删除应用仓库加速实例: {iid}...")
+                client.uaaa().delete_app_repo({'InstanceId': iid})
+                time.sleep(1)
+                logger.info(f"[{loc_name}] 项目: {project_id} 删除应用仓库加速实例: {iid} 成功")
+            except Exception as e:
+                logger.error(f"[{loc_name}] 删除应用仓库加速实例 {iid} 失败: {e}")
+
+        _for_each_concurrent(app_repos, _delete_one, stop_event, item_limit)
+    except Exception as e:
+        logger.error(f"[{loc_name}] 获取应用仓库加速实例列表失败: {e}")
+
+
 def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除子网（先释放子网关联的内网 VIP）"""
     try:
@@ -1107,6 +1132,7 @@ DELETE_OPERATIONS = [
     ("Firewall", delete_firewalls),
     ("ACL", delete_acls),
     ("IPv6GW", delete_ipv6gws),
+    ("UAAA", delete_app_repos),
     ("Subnet", delete_subnets),
     ("VPC", delete_vpcs),
 ]

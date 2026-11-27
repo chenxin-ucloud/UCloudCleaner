@@ -38,7 +38,7 @@ The core deletion engine. Key points:
 - `DELETE_OPERATIONS` — module-level list of `(resource_name, delete_func)` tuples; Web filters this list based on user selection
 - delete 函数统一签名 `(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1)`；`item_limit` > 1 时列表内并发删除（`_for_each_concurrent`），多阶段资源（UGN/PathX/IPSecVPN 等）阶段间仍严格顺序
 - `logger` has **no handlers at module level** — Web attaches `BufferHandler`; CLI callers call `setup_file_logging()`
-- Deletion order matters: UHost → UDisk (15-second wait after UHost to let disks detach) → NATGW → ... → VPC
+- Deletion order matters: UHost → UDisk (15-second wait after UHost to let disks detach) → NATGW → ... → IPv6GW → UAAA → Subnet → VPC
 
 ### `sdk/runner_core.py`
 Scheduling loop shared by the Web worker:
