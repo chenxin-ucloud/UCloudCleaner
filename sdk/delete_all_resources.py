@@ -212,6 +212,12 @@ def _stopped(stop_event):
     return stop_event is not None and stop_event.is_set()
 
 
+def _is_service_unavailable(e):
+    """返回 150: Service unavailable 表示该地域未部署该服务，应跳过而非报错。"""
+    error_msg = str(e)
+    return 'Service unavailable' in error_msg or '150' in error_msg
+
+
 def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 UHost 实例"""
     try:
@@ -380,8 +386,7 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(nlbs, _delete_one, stop_event, item_limit)
     except Exception as e:
-        error_msg = str(e)
-        if 'Service unavailable' in error_msg or '150' in error_msg:
+        if _is_service_unavailable(e):
             logger.info(f"[{loc_name}] NLB 服务不可用，跳过")
         else:
             logger.error(f"[{loc_name}] 获取NLB列表失败: {e}")
@@ -520,6 +525,9 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(uga_ids, _delete_uga, stop_event, item_limit)
     except Exception as e:
+        if _is_service_unavailable(e):
+            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
+            return
         logger.error(f"[{loc_name}] 获取 UGA 加速配置列表失败: {e}")
 
     # 第二步：删除 UPath 加速线路
@@ -543,6 +551,9 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(upath_ids, _delete_upath, stop_event, item_limit)
     except Exception as e:
+        if _is_service_unavailable(e):
+            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
+            return
         logger.error(f"[{loc_name}] 获取 UPath 加速线路列表失败: {e}")
 
     # 第三步：删除 PathX SSL 证书
@@ -566,6 +577,9 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(ssl_ids, _delete_ssl, stop_event, item_limit)
     except Exception as e:
+        if _is_service_unavailable(e):
+            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
+            return
         logger.error(f"[{loc_name}] 获取 PathX SSL 证书列表失败: {e}")
 
     # 第四步：删除 UGA3 实例
@@ -589,6 +603,9 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(uga3_ids, _delete_uga3, stop_event, item_limit)
     except Exception as e:
+        if _is_service_unavailable(e):
+            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
+            return
         logger.error(f"[{loc_name}] 获取 UGA3 实例列表失败: {e}")
 
 
@@ -941,8 +958,7 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(acls, _delete_one, stop_event, item_limit)
     except Exception as e:
-        error_msg = str(e)
-        if 'Service unavailable' in error_msg or '150' in error_msg:
+        if _is_service_unavailable(e):
             logger.info(f"[{loc_name}] ACL 服务不可用，跳过")
         else:
             logger.error(f"[{loc_name}] 获取ACL列表失败: {e}")
@@ -1020,7 +1036,10 @@ def delete_app_repos(client, loc_name, region, zone, project_id, stop_event=None
 
         _for_each_concurrent(app_repos, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取应用仓库加速实例列表失败: {e}")
+        if _is_service_unavailable(e):
+            logger.info(f"[{loc_name}] UAAA 服务不可用，跳过")
+        else:
+            logger.error(f"[{loc_name}] 获取应用仓库加速实例列表失败: {e}")
 
 
 def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
