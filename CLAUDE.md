@@ -48,6 +48,13 @@ Scheduling loop shared by the Web worker:
 - `GLOBAL_RESOURCE_NAMES`（UGN/PathX/GlobalSSH/GlobalRDP，项目级全局资源）在并行模式下按 `project_id` 加锁串行化，避免重复删除
 - `resolve_api_url(env_name, explicit)` — auto-maps "测试环境" + empty URL to `http://api-test03.ucloudadmin.com`
 
+### `sdk/resource_scan.py`
+资源存在性扫描（「自动匹配」功能的数据源），只探测不删除：
+- `REGION_SCAN_OPERATIONS` / `GLOBAL_SCAN_OPERATIONS` — (资源名, presence_func) 注册表，presence_func(client) 只判断列表非空；镜像 delete 函数的 describe 调用
+- `scan_project_resources(..., regions, unavailable, progress_cb, stop_event)` — 以 (唯一 Region, 资源类型) 为粒度并发探测（`SCAN_MAX_WORKERS = 10`）；全局资源每项目探测一次（用第一个 Region 的 client）
+- 返回 150 的对加入 `unavailable` 缓存（复用 `_is_service_unavailable`），后续扫描发 `skipped` 事件跳过；done 恒精确到达 total（每对要么探测要么 skipped）
+- `AUTO_MATCH_EXCLUDED = {"VPC", "Subnet"}` — 默认 VPC/默认子网恒存在，不参与自动匹配；防火墙存在性按 `DEFAULT_FIREWALL_NAMES` 排除默认防火墙
+
 ### `web/` — Flask + native HTML/CSS/JS
 Entry point: `web/app.py` → `create_app()`.
 
@@ -57,6 +64,8 @@ Entry point: `web/app.py` → `create_app()`.
 - `POST /api/projects` — calls `fetch_project_list()`, returns ordered list
 - `POST /api/tasks` — validates payload (incl. optional `cleanup_mode` ∈ parallel/zone_parallel/serial, 缺省 parallel), creates `Task`, submits to `TaskManager`
 - `GET /api/tasks/<id>/stream` — SSE stream with state + log replay + incremental logs + heartbeat
+- `POST /api/scan` — 自动匹配扫描；全部项目命中会话缓存时返回 `{cached: true, regions, resources}`，否则返回 `{scan_id, cached}`（cached 为已缓存项目的并集）
+- `GET /api/scan/<id>` / `GET /api/scan/<id>/stream` / `POST /api/scan/<id>/cancel` — 扫描状态快照 / SSE 进度流 / 取消
 
 **Task queue:** `web/task_manager.py` — single worker thread, FIFO serial execution.
 - `TaskManager.submit(task)` → returns queue position (0 = immediate)
@@ -64,7 +73,12 @@ Entry point: `web/app.py` → `create_app()`.
 - Worker bridges SDK logger (`sdk.delete_all_resources`) to task buffer via `BufferHandler`
 - Private key erased in `finally` block after task completion
 
-**SSE protocol:** `web/sse.py` — 4 event types: `state`, `log`, `heartbeat`, `end`
+**Scan channel:** `web/scan_manager.py` — 独立于 TaskManager 的扫描通道（互不阻塞）
+- `ScanManager.start_scan(account, project_ids, env_name)` → `(scan, cached)`；新扫描取代（取消）旧扫描
+- 结果按 (account_id, project_id) 会话级缓存；150 不可用对按 account 缓存
+- 扫描线程进度回调 → `Scan.append_event`；私钥同样在 finally 置空
+
+**SSE protocol:** `web/sse.py` — task 流 4 event types: `state`, `log`, `heartbeat`, `end`；scan 流: `snapshot`（连接时刻聚合状态，不逐条重放历史事件）, `progress`, `heartbeat`, `end`（终态含最终命中集合）
 - Multi-subscriber via `threading.Condition`
 - Log replay: first 500 buffered lines sent on connection
 - Heartbeat: every 15s to prevent proxy timeout
@@ -74,6 +88,7 @@ Entry point: `web/app.py` → `create_app()`.
 - `localStorage` persists: env, public_key, selected projects/regions/resources (never private_key)
 - Collapsible log panel, auto-scroll toggle, clear button
 - Select-all / select-none buttons for projects, regions, and resources
+- 自动匹配：勾选第一个项目自动触发扫描（0→1）；批量勾选用「自动匹配」按钮；扫描中按钮变「取消扫描 (done/total)」；命中项边扫边勾选并高亮（`.auto-hit` 动画）；结果只增量勾选不覆盖手动选择；账号切换取消扫描
 
 ### `region/`
 - `region.json` — production regions

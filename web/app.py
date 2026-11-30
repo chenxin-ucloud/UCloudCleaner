@@ -8,7 +8,8 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from sdk.delete_all_resources import DELETE_OPERATIONS, fetch_project_list, validate_credentials
 from sdk.runner_core import CLEANUP_MODES, resolve_env_name
 from web import accounts
-from web.sse import stream_events
+from web.scan_manager import ScanManager
+from web.sse import stream_events, stream_scan_events
 from web.task_manager import Task, TaskManager, _load_regions_for_env
 
 
@@ -25,6 +26,8 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
     # 保持 dict 插入顺序输出 JSON（区域接口按 region 文件数组顺序返回给前端）
     app.json.sort_keys = False
     manager = TaskManager(autostart=not testing)
+    scan_manager = ScanManager()
+    app.config["SCAN_MANAGER"] = scan_manager
 
     @app.route("/")
     def index():
@@ -216,6 +219,58 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
         resp.headers["Cache-Control"] = "no-cache"
         resp.headers["X-Accel-Buffering"] = "no"
         return resp
+
+    # ---------- 资源扫描（自动匹配） ----------
+
+    @app.route("/api/scan", methods=["POST"])
+    def start_scan():
+        payload = request.get_json(silent=True) or {}
+        account_id = (payload.get("account_id") or "").strip()
+        if not account_id:
+            return _err("INVALID_PARAM", 400, "account_id 不能为空")
+        acct = accounts.get_account(account_id)
+        if not acct:
+            return _err("ACCOUNT_NOT_FOUND", 404)
+        pids = payload.get("project_ids")
+        if not isinstance(pids, list) or not pids or not all(isinstance(p, str) and p.strip() for p in pids):
+            return _err("INVALID_PARAM", 400, "project_ids 必须是非空字符串数组")
+        pids = [p.strip() for p in pids]
+        scan, cached = scan_manager.start_scan(
+            acct, pids, env_name=resolve_env_name(acct["base_url"])
+        )
+        if scan is None:
+            # 全部项目命中缓存：直接返回并集结果
+            return jsonify(cached=True, regions=cached["regions"], resources=cached["resources"])
+        # 需要扫描：cached 用布尔值区分路径；已缓存项目的并集单独放 cached_regions/cached_resources
+        return jsonify(
+            cached=False,
+            scan_id=scan.scan_id,
+            cached_regions=cached["regions"],
+            cached_resources=cached["resources"],
+        )
+
+    @app.route("/api/scan/<scan_id>")
+    def get_scan(scan_id):
+        s = scan_manager.get(scan_id)
+        if not s:
+            return _err("SCAN_NOT_FOUND", 404)
+        return jsonify(s.to_public_dict())
+
+    @app.route("/api/scan/<scan_id>/stream")
+    def stream_scan(scan_id):
+        s = scan_manager.get(scan_id)
+        if not s:
+            return _err("SCAN_NOT_FOUND", 404)
+        resp = Response(stream_scan_events(s), mimetype="text/event-stream")
+        resp.headers["Cache-Control"] = "no-cache"
+        resp.headers["X-Accel-Buffering"] = "no"
+        return resp
+
+    @app.route("/api/scan/<scan_id>/cancel", methods=["POST"])
+    def cancel_scan(scan_id):
+        if not scan_manager.cancel(scan_id):
+            return _err("SCAN_NOT_FOUND", 404)
+        return jsonify(ok=True)
 
     return app, manager
 

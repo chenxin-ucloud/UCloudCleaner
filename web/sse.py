@@ -74,3 +74,68 @@ def stream_events(task, max_idle_seconds: float = 15.0) -> Iterator[str]:
                 last_heartbeat = time.monotonic()
     finally:
         task.subscribers = max(0, task.subscribers - 1)
+
+
+def stream_scan_events(scan, max_idle_seconds: float = 15.0) -> Iterator[str]:
+    """扫描进度的 SSE 流。
+
+    协议：
+    1. 首帧：snapshot 事件（当前聚合状态：state/done/total/regions/resources）
+    2. 循环 cond.wait，唤醒后推增量 progress/error 事件；空闲超时发 heartbeat
+    3. 扫描进入终态后，发最终 end 事件（含最终命中集合），停止迭代
+    """
+    scan.subscribers += 1
+    try:
+        # 1) 首帧快照
+        with scan.cond:
+            snapshot = {
+                "state": scan.state,
+                "done": scan.done,
+                "total": scan.total,
+                "errors": scan.errors,
+                "regions": sorted(scan.hit_regions),
+                "resources": sorted(scan.hit_resources),
+            }
+            last_index = len(scan.event_buffer)
+        yield format_event("snapshot", snapshot)
+
+        # 已终态：直接发 end
+        if scan.state != "running":
+            with scan.cond:
+                end_payload = {
+                    "state": scan.state,
+                    "errors": scan.errors,
+                    "regions": sorted(scan.hit_regions),
+                    "resources": sorted(scan.hit_resources),
+                    "finished_at": scan.finished_at,
+                }
+            yield format_event("end", end_payload)
+            return
+
+        # 2) 增量推送
+        last_heartbeat = time.monotonic()
+        while True:
+            with scan.cond:
+                if last_index == len(scan.event_buffer) and scan.state == "running":
+                    scan.cond.wait(timeout=max_idle_seconds)
+                new_events = list(scan.event_buffer)[last_index:]
+                last_index = len(scan.event_buffer)
+                state = scan.state
+            for event, data in new_events:
+                yield format_event(event, data)
+            if state != "running":
+                with scan.cond:
+                    end_payload = {
+                        "state": state,
+                        "errors": scan.errors,
+                        "regions": sorted(scan.hit_regions),
+                        "resources": sorted(scan.hit_resources),
+                        "finished_at": scan.finished_at,
+                    }
+                yield format_event("end", end_payload)
+                return
+            if not new_events and (time.monotonic() - last_heartbeat) >= max_idle_seconds:
+                yield format_event("heartbeat", {})
+                last_heartbeat = time.monotonic()
+    finally:
+        scan.subscribers = max(0, scan.subscribers - 1)

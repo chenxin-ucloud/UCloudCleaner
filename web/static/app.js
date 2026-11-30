@@ -19,6 +19,14 @@ const state = {
   timeFilter: "",          // 时间范围下拉值："", "1h", "6h", ..., "custom"
   customStart: "",         // 自定义开始时间（datetime-local 字符串）
   customEnd: "",           // 自定义结束时间（datetime-local 字符串）
+  // 自动匹配（资源扫描）
+  scanActive: false,       // 是否有扫描进行中
+  scanProgress: null,      // {done, total}
+  scanSource: null,        // EventSource
+  scanId: "",              // 当前扫描 ID（用于取消）
+  scanSeq: 0,              // 防竞态序号
+  scanStartedAt: 0,        // 本次扫描开始时间戳（ms）
+  autoHits: { regions: new Set(), resources: new Set() },  // 本次扫描发现的命中集合（含缓存部分）
 };
 
 let projectsFetchSeq = 0;  // 项目请求序号，防竞态
@@ -150,6 +158,7 @@ async function fetchProjects() {
     }
     state.selectedProjects = valid;
     renderProjects();
+    updateAutoMatchButton();
     msg.textContent = state.projects.length
       ? `已加载 ${state.projects.length} 个项目`
       : "未获取到项目（请检查账号密钥）";
@@ -202,6 +211,11 @@ function renderProjects() {
     cb.addEventListener("change", () => {
       cb.checked ? state.selectedProjects.add(p.project_id) : state.selectedProjects.delete(p.project_id);
       saveConfig();
+      updateAutoMatchButton();
+      // 勾选第一个项目时自动触发扫描；批量勾选/取消勾选不触发（用按钮手动扫描）
+      if (cb.checked && state.selectedProjects.size === 1 && !state.scanActive) {
+        startAutoMatch();
+      }
     });
     label.appendChild(cb);
     label.appendChild(document.createTextNode(`${p.name} (${p.project_id})`));
@@ -259,6 +273,192 @@ function renderResources() {
     label.appendChild(cb);
     label.appendChild(document.createTextNode(name));
     root.appendChild(label);
+  }
+}
+
+// ---------- 自动匹配（资源扫描） ----------
+
+function regionToLocalNames() {
+  // Region -> LocalName 列表（一个 Region 可对应多个可用区条目）
+  const map = {};
+  for (const [name, v] of Object.entries(state.regions)) {
+    (map[v.Region] ||= []).push(name);
+  }
+  return map;
+}
+
+function flashLabel(label) {
+  if (!label) return;
+  label.classList.remove("auto-hit");
+  // 强制 reflow 以便重复触发动画
+  void label.offsetWidth;
+  label.classList.add("auto-hit");
+  setTimeout(() => label.classList.remove("auto-hit"), 1500);
+}
+
+function applyAutoHits(regions, resources) {
+  // 只做增量勾选，不取消用户手动选择
+  const r2l = regionToLocalNames();
+  const hitNames = new Set();
+  for (const region of regions || []) {
+    state.autoHits.regions.add(region);
+    for (const name of r2l[region] || []) {
+      hitNames.add(name);
+      state.selectedRegions.add(name);
+    }
+  }
+  for (const r of resources || []) {
+    state.autoHits.resources.add(r);
+    state.selectedResources.add(r);
+  }
+  saveConfig();
+  renderRegions();
+  renderResources();
+  // 渲染完成后高亮新勾选项
+  requestAnimationFrame(() => {
+    for (const name of hitNames) {
+      const cb = document.getElementById(`r-${CSS.escape(name)}`);
+      if (cb && cb.checked) flashLabel(cb.closest("label"));
+    }
+    for (const r of resources || []) {
+      for (const label of $("#resources").querySelectorAll("label")) {
+        if (label.textContent === r) {
+          const cb = label.querySelector("input");
+          if (cb && cb.checked) flashLabel(label);
+          break;
+        }
+      }
+    }
+  });
+}
+
+function updateAutoMatchButton() {
+  const btn = $("#auto-match");
+  if (!btn) return;
+  if (state.scanActive) {
+    btn.disabled = false;
+    const p = state.scanProgress;
+    btn.textContent = p && p.total ? `取消扫描 (${p.done}/${p.total})` : "取消扫描";
+  } else {
+    btn.disabled = !state.selectedAccount || state.selectedProjects.size === 0;
+    btn.textContent = "自动匹配";
+  }
+}
+
+function closeScanSource() {
+  if (state.scanSource) {
+    state.scanSource.close();
+    state.scanSource = null;
+  }
+}
+
+function setScanActive(active) {
+  state.scanActive = active;
+  if (!active) {
+    state.scanProgress = null;
+    state.scanId = "";
+    closeScanSource();
+  }
+  updateAutoMatchButton();
+}
+
+async function startAutoMatch() {
+  if (!state.selectedAccount || state.selectedProjects.size === 0) return;
+  if (state.scanActive) { cancelAutoMatch(); return; }
+  const seq = ++state.scanSeq;
+  state.autoHits = { regions: new Set(), resources: new Set() };
+  state.scanStartedAt = Date.now();
+  $("#scan-msg").textContent = "";
+  setScanActive(true);
+  try {
+    const body = await api("/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        account_id: state.selectedAccount,
+        project_ids: [...state.selectedProjects],
+      }),
+    });
+    if (seq !== state.scanSeq) return;  // 已被账号切换/取消取代
+    if (body.cached === true) {
+      // 全部项目命中会话缓存：直接应用并集结果
+      applyAutoHits(body.regions, body.resources);
+      finishAutoMatch(null);
+      return;
+    }
+    // 需要扫描：立即应用已缓存项目的并集（可能为空），其余走 SSE 流
+    applyAutoHits(body.cached_regions || [], body.cached_resources || []);
+    openScanStream(body.scan_id, seq);
+  } catch (e) {
+    if (seq !== state.scanSeq) return;
+    $("#scan-msg").textContent = e.message;
+    setScanActive(false);
+  }
+}
+
+function openScanStream(scanId, seq) {
+  closeScanSource();
+  state.scanId = scanId;
+  const es = new EventSource(`/api/scan/${encodeURIComponent(scanId)}/stream`);
+  state.scanSource = es;
+  es.addEventListener("snapshot", (ev) => {
+    if (seq !== state.scanSeq) return;
+    const d = JSON.parse(ev.data);
+    state.scanProgress = { done: d.done, total: d.total };
+    applyAutoHits(d.regions, d.resources);
+    updateAutoMatchButton();
+  });
+  es.addEventListener("progress", (ev) => {
+    if (seq !== state.scanSeq) return;
+    const d = JSON.parse(ev.data);
+    state.scanProgress = { done: d.done, total: d.total };
+    if (d.status === "hit") applyAutoHits(d.region ? [d.region] : [], [d.resource]);
+    updateAutoMatchButton();
+  });
+  es.addEventListener("end", (ev) => {
+    if (seq !== state.scanSeq) return;
+    const d = JSON.parse(ev.data);
+    applyAutoHits(d.regions, d.resources);
+    finishAutoMatch(d);
+  });
+  es.onerror = () => {
+    if (seq !== state.scanSeq) return;
+    // 断连后向服务端查询一次终态，防止漏掉 end
+    fetch(`/api/scan/${encodeURIComponent(scanId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (seq !== state.scanSeq) return;
+        if (d.state !== "running") {
+          applyAutoHits(d.regions, d.resources);
+          finishAutoMatch(d);
+        }
+      })
+      .catch(() => {});
+  };
+}
+
+function finishAutoMatch(d) {
+  if (!state.scanActive) return;  // end 事件与 onerror 兜底可能先后触发，只处理一次
+  const elapsed = ((Date.now() - state.scanStartedAt) / 1000).toFixed(1);
+  const nRegions = state.autoHits ? state.autoHits.regions.size : 0;
+  const nResources = state.autoHits ? state.autoHits.resources.size : 0;
+  setScanActive(false);
+  if (d && d.state === "cancelled") {
+    showToast(`扫描已取消（已发现 ${nRegions} 个地域、${nResources} 种资源）`);
+    return;
+  }
+  const errPart = d && d.errors ? `，${d.errors} 项探测失败` : "";
+  showToast(`自动匹配完成：发现 ${nRegions} 个地域、${nResources} 种资源，耗时 ${elapsed}s${errPart}`);
+}
+
+async function cancelAutoMatch() {
+  const scanId = state.scanId;
+  state.scanSeq++;  // 使进行中的回调全部失效
+  setScanActive(false);
+  if (scanId) {
+    try {
+      await api(`/api/scan/${encodeURIComponent(scanId)}/cancel`, { method: "POST" });
+    } catch (e) { /* 扫描可能已自行结束 */ }
   }
 }
 
@@ -613,6 +813,7 @@ document.addEventListener("click", async (e) => {
       state.selectedProjects = checked ? new Set(state.projects.map((p) => p.project_id)) : new Set();
       saveConfig();
       renderProjects();
+      updateAutoMatchButton();
     }
   }
 });
@@ -661,6 +862,10 @@ function bindForm() {
 
   $("#account-select").addEventListener("change", async (e) => {
     state.selectedAccount = e.target.value;
+    // 账号切换：取消进行中的扫描，作废其回调
+    state.scanSeq++;
+    setScanActive(false);
+    $("#scan-msg").textContent = "";
     state.selectedRegions = new Set();
     state.projects = [];
     state.selectedProjects = new Set();
@@ -739,6 +944,7 @@ function bindForm() {
     renderRegions();
   });
   $("#fetch-projects").addEventListener("click", fetchProjects);
+  $("#auto-match").addEventListener("click", startAutoMatch);
   $("#submit-btn").addEventListener("click", onSubmit);
 
   $("#time-filter").addEventListener("change", (e) => {
