@@ -130,8 +130,7 @@
       <div id="auto-steps" class="auto-steps">
         <span class="auto-step active" data-step="1">① 项目</span>
         <span class="auto-step" data-step="2">② 扫描</span>
-        <span class="auto-step" data-step="3">③ 清单</span>
-        <span class="auto-step" data-step="4">④ 清理</span>
+        <span class="auto-step" data-step="3">③ 清理</span>
       </div>
 
       <fieldset>
@@ -154,21 +153,13 @@
       </fieldset>
 
       <fieldset>
-        <legend>③ 命中清单</legend>
-        <div id="auto-hit-list" class="auto-hit-list">
-          <p class="empty-hint">扫描后显示命中清单</p>
+        <legend>③ 清理</legend>
+        <span class="field-label">清理模式</span>
+        <div class="radio-row" id="auto-mode">
+          <label class="radio-item"><input type="radio" name="auto-mode" value="parallel" checked /> 并行</label>
+          <label class="radio-item"><input type="radio" name="auto-mode" value="zone_parallel" /> 可用区并行</label>
+          <label class="radio-item"><input type="radio" name="auto-mode" value="serial" /> 串行</label>
         </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>④ 清理</legend>
-        <label>清理模式
-          <select id="auto-mode">
-            <option value="parallel">并行</option>
-            <option value="zone_parallel">可用区并行</option>
-            <option value="serial">串行</option>
-          </select>
-        </label>
         <label>时间范围
           <select id="auto-time">
             <option value="">全部</option>
@@ -187,7 +178,7 @@
           <label>开始 <input type="datetime-local" id="auto-custom-start" /></label>
           <label>结束 <input type="datetime-local" id="auto-custom-end" /></label>
         </div>
-        <button id="auto-cleanup-btn" class="btn btn-danger">开始清理</button>
+        <button id="auto-cleanup-btn" class="btn btn-primary">开始清理</button>
         <p id="auto-error" class="error-text"></p>
       </fieldset>
     </section>
@@ -196,7 +187,8 @@
       <div id="auto-log-section" class="log-section">
         <div class="log-header" id="auto-log-header">
           <span class="log-caret" id="auto-log-caret">▾</span>
-          <span class="log-title">自动清理日志</span>
+          <span class="log-title">运行日志</span>
+          <span id="auto-log-project" class="log-project"></span>
           <span class="log-count" id="auto-log-count">0 条</span>
           <div class="log-header-actions">
             <label><input type="checkbox" id="auto-autoscroll" checked /> 自动滚动</label>
@@ -278,7 +270,7 @@
       </div>
       <p id="auto-confirm-summary" class="confirm-summary"></p>
       <div class="modal-actions">
-        <button type="button" class="btn btn-danger" id="auto-confirm-yes">确认清理</button>
+        <button type="button" class="btn btn-primary" id="auto-confirm-yes">确认清理</button>
         <button type="button" class="btn btn-secondary" id="auto-confirm-no">取消</button>
       </div>
     </div>

@@ -30,7 +30,6 @@ const state = {
     taskId: "",
     phase: "",              // scanning | scanned | cleaning | done | cancelled | failed
     hitCounts: null,        // {regions: {region: {resource: count}}, resources: {resource: count}}
-    selectedTypes: new Set(),
     seq: 0,                 // 防竞态序号
     source: null,           // 扫描 SSE
     taskSource: null,       // 清理任务 SSE
@@ -789,15 +788,15 @@ function bindForm() {
     state.auto.taskId = "";
     state.auto.phase = "";
     state.auto.hitCounts = null;
-    state.auto.selectedTypes = new Set();
     state.auto.seq++;  // 作废进行中的扫描回调
     closeAutoScanSource();
     renderAutoProjects();
-    renderAutoHitList();
     updateAutoSteps(1);
     updateAutoControls();
     $("#auto-projects-msg").textContent = "";
     saveAutoPrefs();
+    // 复用手动清理模式操作逻辑：选择账号后自动获取项目列表
+    if (state.auto.accountId) fetchAutoProjects();
   });
   $("#auto-fetch-projects").addEventListener("click", fetchAutoProjects);
   $("#auto-scan-btn").addEventListener("click", startAutoScan);
@@ -808,7 +807,9 @@ function bindForm() {
   $("#auto-confirm").addEventListener("click", (e) => {
     if (e.target === $("#auto-confirm")) $("#auto-confirm").classList.add("hidden");
   });
-  $("#auto-mode").addEventListener("change", saveAutoPrefs);
+  document.querySelectorAll('input[name="auto-mode"]').forEach((r) => {
+    r.addEventListener("change", saveAutoPrefs);
+  });
   $("#auto-time").addEventListener("change", () => { toggleAutoCustomTimeRange(); });
   $("#auto-clear-logs").addEventListener("click", resetAutoLog);
   $("#auto-log-header").addEventListener("click", (e) => {
@@ -963,18 +964,24 @@ const AUTO_KEYS = {
   cleanupMode: "auto_cleanup_mode",
 };
 
+function getAutoCleanupMode() {
+  const checked = document.querySelector('input[name="auto-mode"]:checked');
+  return checked ? checked.value : "parallel";
+}
+
 function saveAutoPrefs() {
   localStorage.setItem(AUTO_KEYS.accountId, state.auto.accountId || "");
   localStorage.setItem(AUTO_KEYS.projectId, state.auto.projectId || "");
-  const modeSel = $("#auto-mode");
-  localStorage.setItem(AUTO_KEYS.cleanupMode, modeSel ? modeSel.value : "parallel");
+  localStorage.setItem(AUTO_KEYS.cleanupMode, getAutoCleanupMode());
 }
 
 function loadAutoPrefs() {
   state.auto.accountId = localStorage.getItem(AUTO_KEYS.accountId) || "";
   state.auto.projectId = localStorage.getItem(AUTO_KEYS.projectId) || "";
-  const modeSel = $("#auto-mode");
-  if (modeSel) modeSel.value = localStorage.getItem(AUTO_KEYS.cleanupMode) || "parallel";
+  const modes = ["parallel", "zone_parallel", "serial"];
+  const mode = localStorage.getItem(AUTO_KEYS.cleanupMode) || "parallel";
+  const radio = document.querySelector(`input[name="auto-mode"][value="${modes.includes(mode) ? mode : "parallel"}"]`);
+  if (radio) radio.checked = true;
 }
 
 // ---------- 自动清理：日志 ----------
@@ -1033,7 +1040,7 @@ function updateAutoSteps(step) {
 function phaseToStep(phase) {
   if (phase === "scanning") return 2;
   if (phase === "scanned") return 3;
-  if (phase === "cleaning") return 4;
+  if (phase === "cleaning") return 3;
   return 0;  // 终态不改变当前步
 }
 
@@ -1046,7 +1053,8 @@ function updateAutoControls() {
   if (acct) acct.disabled = lock || busy;
   if (fetchBtn) fetchBtn.disabled = lock || busy;
   document.querySelectorAll("#auto-projects input").forEach((el) => { el.disabled = lock || busy; });
-  ["#auto-mode", "#auto-time", "#auto-custom-start", "#auto-custom-end"].forEach((sel) => {
+  document.querySelectorAll("#auto-mode input").forEach((el) => { el.disabled = lock || busy; });
+  ["#auto-time", "#auto-custom-start", "#auto-custom-end"].forEach((sel) => {
     const el = $(sel);
     if (el) el.disabled = lock || busy;
   });
@@ -1073,7 +1081,8 @@ function updateAutoControls() {
   }
   const cleanup = $("#auto-cleanup-btn");
   if (cleanup) {
-    cleanup.disabled = lock || !(phase === "scanned" && state.auto.selectedTypes.size > 0);
+    const hitTypes = state.auto.hitCounts ? Object.keys(state.auto.hitCounts.resources || {}) : [];
+    cleanup.disabled = lock || !(phase === "scanned" && hitTypes.length > 0);
   }
 }
 
@@ -1136,12 +1145,19 @@ async function fetchAutoProjects() {
   }
 }
 
+function updateAutoLogProject() {
+  const el = $("#auto-log-project");
+  if (!el) return;
+  const p = state.auto.projects.find((x) => x.project_id === state.auto.projectId);
+  el.textContent = p ? `· ${p.name}` : "";
+}
+
 function renderAutoProjects() {
   const root = $("#auto-projects");
   if (!root) return;
   root.innerHTML = "";
   if (!state.auto.projects.length) {
-    root.innerHTML = '<p class="empty-hint">请先点击「获取项目」</p>';
+    root.innerHTML = '<p class="empty-hint">暂无项目</p>';
     return;
   }
   for (const p of state.auto.projects) {
@@ -1155,16 +1171,15 @@ function renderAutoProjects() {
       if (!rb.checked) return;
       // 切换项目：作废旧流程（流程进行中时 radio 已被禁用，不会走到这里）
       state.auto.projectId = p.project_id;
+      updateAutoLogProject();
       state.auto.runId = "";
       state.auto.scanId = "";
       state.auto.taskId = "";
       state.auto.phase = "";
       state.auto.hitCounts = null;
-      state.auto.selectedTypes = new Set();
       state.auto.seq++;
       closeAutoScanSource();
       updateAutoSteps(1);
-      renderAutoHitList();
       updateAutoControls();
       saveAutoPrefs();
     });
@@ -1172,64 +1187,7 @@ function renderAutoProjects() {
     label.appendChild(document.createTextNode(`${p.name} (${p.project_id})`));
     root.appendChild(label);
   }
-}
-
-// ---------- 自动清理：命中清单 ----------
-function renderAutoHitList() {
-  const root = $("#auto-hit-list");
-  if (!root) return;
-  const counts = state.auto.hitCounts;
-  if (!counts) {
-    root.innerHTML = '<p class="empty-hint">扫描后显示命中清单</p>';
-    return;
-  }
-  const regionGroups = counts.regions || {};
-  const resourceTotals = counts.resources || {};
-  const regionResourceNames = new Set();
-  for (const res of Object.values(regionGroups)) {
-    for (const name of Object.keys(res)) regionResourceNames.add(name);
-  }
-  const globalNames = Object.keys(resourceTotals).filter((n) => !regionResourceNames.has(n));
-
-  if (Object.keys(regionGroups).length === 0 && Object.keys(resourceTotals).length === 0) {
-    root.innerHTML = '<p class="empty-hint">该项目没有可清理的资源，可点击「重新扫描」重试</p>';
-    return;
-  }
-
-  const parts = [];
-  if (globalNames.length) {
-    const lines = globalNames
-      .map((n) => `<div class="hit-group-line">${escapeHtml(n)} ×${resourceTotals[n]}</div>`)
-      .join("");
-    parts.push(`<div class="hit-group"><div class="hit-group-title">全局</div>${lines}</div>`);
-  }
-  for (const [region, res] of Object.entries(regionGroups)) {
-    const typeCount = Object.keys(res).length;
-    const totalCount = Object.values(res).reduce((a, b) => a + b, 0);
-    const lines = Object.entries(res)
-      .map(([n, c]) => `<div class="hit-group-line">${escapeHtml(n)} ×${c}</div>`)
-      .join("");
-    parts.push(`<div class="hit-group"><div class="hit-group-title">${escapeHtml(region)} (${typeCount} 类 / ${totalCount} 个)</div>${lines}</div>`);
-  }
-
-  // 资源类型级勾选（默认全选）
-  const allNames = Object.keys(resourceTotals);
-  if (state.auto.selectedTypes.size === 0) {
-    state.auto.selectedTypes = new Set(allNames);
-  }
-  const checks = allNames.map((n) => {
-    const checked = state.auto.selectedTypes.has(n) ? "checked" : "";
-    return `<label><input type="checkbox" class="auto-type-check" data-resource="${escapeHtml(n)}" ${checked} /> ${escapeHtml(n)} ×${resourceTotals[n]}</label>`;
-  }).join("");
-  parts.push(`<div class="hit-type-checks"><span class="type-check-title">勾选要清理的资源类型</span>${checks}</div>`);
-
-  root.innerHTML = parts.join("");
-  root.querySelectorAll(".auto-type-check").forEach((cb) => {
-    cb.addEventListener("change", () => {
-      cb.checked ? state.auto.selectedTypes.add(cb.dataset.resource) : state.auto.selectedTypes.delete(cb.dataset.resource);
-      updateAutoControls();
-    });
-  });
+  updateAutoLogProject();
 }
 
 // ---------- 自动清理：扫描流程 ----------
@@ -1289,7 +1247,6 @@ async function startAutoScan() {
   state.auto.scanLogsSeen = false;
   state.auto.progress = null;
   state.auto.hitCounts = null;
-  state.auto.selectedTypes = new Set();
   state.auto.taskId = "";
   state.auto.phase = "scanning";
   resetAutoLog();
@@ -1370,7 +1327,11 @@ async function finalizeAutoScan() {
     state.auto.taskId = run.task_id || "";
     const step = phaseToStep(run.phase);
     if (step) updateAutoSteps(step);
-    renderAutoHitList();
+    // 命中清单区域已移除：命中详情通过运行日志查看，无命中时在错误行提示
+    const hitResources = Object.keys((run.hit_counts && run.hit_counts.resources) || {});
+    if (run.phase === "scanned" && hitResources.length === 0) {
+      $("#auto-error").textContent = "该项目没有可清理的资源，可点击「重新扫描」重试";
+    }
     updateAutoControls();
     renderAutoRunningBlock();
     refreshModeStatus();
@@ -1420,10 +1381,12 @@ function toggleAutoCustomTimeRange() {
 function startAutoCleanup() {
   const err = $("#auto-error"); err.textContent = "";
   if (state.auto.phase !== "scanned") return;
-  const names = [...state.auto.selectedTypes];
-  if (!names.length) return err.textContent = "请至少勾选 1 种资源类型";
-  const regionCount = Object.keys(state.auto.hitCounts.regions).length;
-  $("#auto-confirm-summary").textContent = `将清理 1 个项目：${regionCount} 个地域、${names.length} 种资源类型`;
+  const counts = state.auto.hitCounts || { regions: {}, resources: {} };
+  const names = Object.keys(counts.resources || {});
+  if (!names.length) return err.textContent = "该项目没有可清理的资源";
+  const regionCount = Object.keys(counts.regions || {}).length;
+  const proj = state.auto.projects.find((p) => p.project_id === state.auto.projectId);
+  $("#auto-confirm-summary").textContent = `将清理项目「${proj ? proj.name : state.auto.projectId}」：${regionCount} 个地域、${names.length} 种资源类型`;
   $("#auto-confirm").classList.remove("hidden");
 }
 
@@ -1445,15 +1408,15 @@ async function confirmAutoCleanup() {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        selected_resources: [...state.auto.selectedTypes],
-        cleanup_mode: $("#auto-mode").value,
+        selected_resources: Object.keys((state.auto.hitCounts && state.auto.hitCounts.resources) || {}),
+        cleanup_mode: getAutoCleanupMode(),
         time_filter: timeFilter,
       }),
     });
     state.auto.taskId = body.task_id;
     state.auto.phase = "cleaning";
     appendAutoLogText("── ② 清理阶段 ──");
-    updateAutoSteps(4);
+    updateAutoSteps(3);
     updateAutoControls();
     renderAutoRunningBlock();
     connectAutoTaskStream(body.task_id);
@@ -1522,9 +1485,10 @@ async function main() {
   await loadAccounts();
   renderAutoAccounts();
   renderAutoProjects();
-  renderAutoHitList();
   updateAutoSteps(1);
   updateAutoControls();
+  // 复用手动清理模式操作逻辑：恢复账号后自动加载项目列表
+  if (state.auto.accountId) fetchAutoProjects();
   refreshAutoHistory();
   await Promise.all([loadResources(), loadSnapshot()]);
   await loadRegions();

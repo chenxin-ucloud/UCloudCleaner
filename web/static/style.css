@@ -299,7 +299,7 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
 /* 面板禁用态：降低透明度并拦截指针事件（配合 input/button 的 disabled 语义） */
 .panel-disabled { opacity: 0.5; pointer-events: none; }
 
-/* 自动清理：四步指示器 */
+/* 自动清理：三步指示器 */
 .auto-steps {
   display: flex; gap: 12px; margin-bottom: 12px;
   border-bottom: 1px solid #E5E7EB; padding-bottom: 8px;
@@ -315,25 +315,14 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
 }
 .auto-project-list input { display: inline; width: auto; margin: 0; }
 
-/* 自动清理：命中清单 */
-.auto-hit-list { font-size: 13px; }
-.hit-group { margin-bottom: 10px; }
-.hit-group-title {
-  font-weight: 600; color: #111827; font-size: 13px; margin-bottom: 4px;
-}
-.hit-group-line { color: #4B5563; font-size: 12px; margin-left: 14px; }
-.hit-type-checks {
-  border-top: 1px dashed #E5E7EB; margin-top: 8px; padding-top: 8px;
-  display: flex; flex-wrap: wrap; gap: 4px 12px;
-}
-.hit-type-checks .type-check-title {
-  width: 100%; font-size: 12px; color: #6B7280; font-weight: 600;
-}
-.hit-type-checks label {
-  display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer;
-  font-size: 13px; color: #111827;
-}
-.hit-type-checks input { display: inline; width: auto; margin: 0; }
+/* 自动清理：字段内小标签 */
+.field-label { display: block; font-size: 12px; color: #4B5563; margin-bottom: 4px; }
+
+/* 自动清理：清理模式与时间范围之间的间距 */
+#auto-mode { margin-bottom: 10px; }
+
+/* 自动清理：运行日志标题旁的项目名 */
+.log-project { color: #6B7280; font-size: 12px; font-weight: 400; }
 
 /* 自动清理：确认弹窗摘要 */
 .confirm-summary { font-size: 14px; color: #111827; line-height: 1.6; margin: 0 0 12px; }

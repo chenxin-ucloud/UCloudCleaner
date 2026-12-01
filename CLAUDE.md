@@ -105,9 +105,9 @@ Entry point: `web/app.py` → `create_app()`.
 **Frontend:** `web/static/index.html` + `app.js` + `style.css`
 - 顶部双 tab：手动清理 / 自动清理（active 下划线高亮，localStorage key `ui_mode`）；**模式级互斥**：`GET /api/mode-status` 驱动——自动运行中手动面板禁用 + 横幅「自动清理进行中，手动模式已禁用」，手动繁忙时自动面板禁用 + 反向横幅（加载、tab 切换、任务 SSE state/end 事件后 `refreshModeStatus()`）
 - 手动 tab：两栏布局（左配置右运行：日志 + 运行中/排队/历史），localStorage 持久化所选账号/项目/区域/资源（never private_key）；折叠日志、自动滚动、清空；全选/取消按钮
-- 自动 tab：四步指示器 ① 项目（账号下拉 + 项目单选）→ ② 扫描（`POST /api/auto/scan` → 扫描 SSE，进度显示在按钮「取消扫描 (done/total)」，日志流渲染进 `#auto-log`）→ ③ 命中清单（全局分组置顶 + 按地域分组只读 + 资源类型级勾选默认全选，显示真实数量）→ ④ 清理（清理模式 + 时间过滤默认「全部」+ danger「开始清理」弹确认框摘要）
+- 自动 tab：三步指示器 ① 项目（账号下拉 + 项目单选；选择账号后自动获取项目列表，复用清理模式交互）→ ② 扫描（`POST /api/auto/scan` → 扫描 SSE，进度显示在按钮「取消扫描 (done/total)」，日志流渲染进 `#auto-log`）→ ③ 清理（清理模式单选平铺 parallel/zone_parallel/serial，与手动一致；时间过滤默认「全部」；danger「开始清理」弹确认框摘要；无独立命中清单区域——命中详情经运行日志查看，清理范围为扫描命中的全部资源类型）
 - 清理流程：确认后 `POST /api/auto/run/<id>/cleanup` → 复用 `connectTaskStream()` 渲染清理日志（手动与自动共用同一 SSE 消费函数）→ 终态 GET run 快照 → toast 摘要 + 扫描按钮变「重新扫描」（回到 ②）
-- 空态：扫描无命中 →「该项目没有可清理的资源」提示
+- 空态：扫描无命中 → 错误行提示「该项目没有可清理的资源」（开始清理按钮保持禁用）
 - 自动侧偏好用独立 localStorage 键（`auto_account_id` / `auto_project_id` / `auto_cleanup_mode`），与手动互不干扰
 - 已移除自动匹配族：`POST /api/scan` 缓存语义、0→1 项目勾选触发扫描、`.auto-hit` 高亮动画、autoChecked/prevAutoChecked 跟踪（被独立自动清理模式取代）
 
