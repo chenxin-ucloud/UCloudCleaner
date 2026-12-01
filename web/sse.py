@@ -76,13 +76,23 @@ def stream_events(task, max_idle_seconds: float = 15.0) -> Iterator[str]:
         task.subscribers = max(0, task.subscribers - 1)
 
 
+def _scan_logs_snapshot(scan, limit: int = 500) -> list:
+    """event_buffer 中最近 limit 条 log 事件（重连回放用）。"""
+    logs = [
+        {"line": data["line"], "ts": data["ts"]}
+        for event, data in scan.event_buffer
+        if event == "log"
+    ]
+    return logs[-limit:]
+
+
 def stream_scan_events(scan, max_idle_seconds: float = 15.0) -> Iterator[str]:
     """扫描进度的 SSE 流。
 
     协议：
-    1. 首帧：snapshot 事件（当前聚合状态：state/done/total/regions/resources）
-    2. 循环 cond.wait，唤醒后推增量 progress/error 事件；空闲超时发 heartbeat
-    3. 扫描进入终态后，发最终 end 事件（含最终命中集合），停止迭代
+    1. 首帧：snapshot 事件（当前聚合状态：state/done/total/errors/regions/resources/counts + 最近日志）
+    2. 循环 cond.wait，唤醒后推增量 progress/error/log 事件；空闲超时发 heartbeat
+    3. 扫描进入终态后，发最终 end 事件（含最终命中集合与 counts），停止迭代
     """
     scan.subscribers += 1
     try:
@@ -95,6 +105,8 @@ def stream_scan_events(scan, max_idle_seconds: float = 15.0) -> Iterator[str]:
                 "errors": scan.errors,
                 "regions": sorted(scan.hit_regions),
                 "resources": sorted(scan.hit_resources),
+                "counts": scan.hit_counts,
+                "logs": _scan_logs_snapshot(scan),
             }
             last_index = len(scan.event_buffer)
         yield format_event("snapshot", snapshot)
@@ -107,6 +119,7 @@ def stream_scan_events(scan, max_idle_seconds: float = 15.0) -> Iterator[str]:
                     "errors": scan.errors,
                     "regions": sorted(scan.hit_regions),
                     "resources": sorted(scan.hit_resources),
+                    "counts": scan.hit_counts,
                     "finished_at": scan.finished_at,
                 }
             yield format_event("end", end_payload)
@@ -130,6 +143,7 @@ def stream_scan_events(scan, max_idle_seconds: float = 15.0) -> Iterator[str]:
                         "errors": scan.errors,
                         "regions": sorted(scan.hit_regions),
                         "resources": sorted(scan.hit_resources),
+                        "counts": scan.hit_counts,
                         "finished_at": scan.finished_at,
                     }
                 yield format_event("end", end_payload)

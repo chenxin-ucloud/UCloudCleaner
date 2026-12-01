@@ -1,8 +1,8 @@
-"""资源扫描任务管理：独立于 TaskManager 的扫描通道（SSE 进度 + 会话级缓存）。
+"""资源扫描任务管理：独立于 TaskManager 的扫描通道（SSE 进度 + 文本日志）。
 
 与清理任务队列互不阻塞：扫描跑在自己的后台线程里，同一时间最多一个活跃扫描，
-新扫描会取代（取消）旧扫描。扫描结果按 (account_id, project_id) 做会话级缓存，
-重复勾选同一项目时直接返回缓存，不再发起 describe 探测。
+新扫描会取代（取消）旧扫描。扫描永远全量新鲜（无任何会话缓存），每个进度事件
+派生一条文本日志行，SSE snapshot 携带最近日志用于重连回放。
 """
 
 import threading
@@ -10,7 +10,7 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set
 
 from sdk.resource_scan import (
     GLOBAL_SCAN_OPERATIONS,
@@ -18,6 +18,13 @@ from sdk.resource_scan import (
     scan_project_resources,
 )
 from web.task_manager import _load_regions_for_env
+
+# 日志行格式（扫描阶段运行日志，与清理任务日志同构）
+LOG_HIT = "✓ {region} {resource} 命中 {count} 个"
+LOG_EMPTY = "- {region} {resource} 无资源"
+LOG_UNAVAILABLE = "⏭ {region} {resource} 跳过（服务未部署）"
+LOG_SKIPPED = "⏭ {region} {resource} 跳过（已缓存）"
+LOG_ERROR = "✗ {region} {resource} 错误: {message}"
 
 
 @dataclass
@@ -35,6 +42,10 @@ class Scan:
     errors: int = 0
     hit_regions: Set[str] = field(default_factory=set)
     hit_resources: Set[str] = field(default_factory=set)
+    hit_counts: Dict[str, dict] = field(
+        default_factory=lambda: {"regions": {}, "resources": {}}
+    )
+    result: Optional[dict] = None  # 终态时持有 scan_project_resources 完整返回
     started_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
     event_buffer: deque = field(default_factory=lambda: deque(maxlen=2000))
@@ -47,6 +58,9 @@ class Scan:
             self.event_buffer.append((event, data))
             self.cond.notify_all()
 
+    def append_log(self, line: str) -> None:
+        self.append_event("log", {"line": line, "ts": time.time()})
+
     def to_public_dict(self) -> dict:
         with self.cond:
             return {
@@ -57,6 +71,7 @@ class Scan:
                 "errors": self.errors,
                 "regions": sorted(self.hit_regions),
                 "resources": sorted(self.hit_resources),
+                "counts": self.hit_counts,
                 "project_ids": list(self.project_ids),
                 "started_at": self.started_at,
                 "finished_at": self.finished_at,
@@ -64,50 +79,30 @@ class Scan:
 
 
 class ScanManager:
-    """单活跃扫描 + 会话级结果缓存。"""
+    """单活跃扫描通道（无缓存）。"""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._active: Optional[Scan] = None
-        # (account_id, project_id) -> {"regions": set, "resources": set}
-        self._cache: Dict[Tuple[str, str], dict] = {}
-        # account_id -> {(region, resource_name)}，返回 150 的服务对
-        self._unavailable: Dict[str, Set[Tuple[str, str]]] = {}
         self._history: deque = deque(maxlen=10)
+        # 扫描终态回调（AutoCleanupManager 挂接流程推进），worker finally 中调用
+        self.on_scan_finished = None
 
-    def _cached_union(self, account_id: str, project_ids: List[str]) -> Tuple[dict, List[str]]:
-        """返回 (已缓存项目的并集, 缺失缓存的项目列表)。"""
-        with self._lock:
-            regions: Set[str] = set()
-            resources: Set[str] = set()
-            missing = []
-            for p in project_ids:
-                c = self._cache.get((account_id, p))
-                if c is None:
-                    missing.append(p)
-                else:
-                    regions |= c["regions"]
-                    resources |= c["resources"]
-            return {"regions": sorted(regions), "resources": sorted(resources)}, missing
+    def start_scan(self, account: dict, project_ids: List[str], env_name: str,
+                   scan_id: Optional[str] = None) -> Scan:
+        """发起一次全量新鲜扫描；新扫描取代（取消）旧扫描。
 
-    def start_scan(self, account: dict, project_ids: List[str], env_name: str) -> Tuple[Optional[Scan], dict]:
-        """发起扫描。返回 (scan, cached)。
-
-        scan 为 None 表示全部项目命中缓存，cached 为并集结果；
-        否则 Scan 只覆盖缺失缓存的项目，cached 为其余项目的并集（可为空）。
+        scan_id 可由调用方预生成（AutoCleanupManager 在启动线程前写入 run，
+        保证终态钩子守卫不空转）。
         """
-        account_id = account["id"]
-        cached, missing = self._cached_union(account_id, project_ids)
-        if not missing:
-            return None, cached
         scan = Scan(
-            scan_id=uuid.uuid4().hex[:8],
-            account_id=account_id,
+            scan_id=scan_id or uuid.uuid4().hex[:8],
+            account_id=account["id"],
             env_name=env_name,
             public_key=account["public_key"],
             private_key=account["private_key"],
             base_url=account.get("base_url") or "",
-            project_ids=missing,
+            project_ids=list(project_ids),
         )
         with self._lock:
             if self._active:
@@ -115,7 +110,7 @@ class ScanManager:
             self._active = scan
         t = threading.Thread(target=self._run, args=(scan,), daemon=True)
         t.start()
-        return scan, cached
+        return scan
 
     def get(self, scan_id: str) -> Optional[Scan]:
         with self._lock:
@@ -137,13 +132,15 @@ class ScanManager:
         try:
             regions_dict = _load_regions_for_env(scan.env_name)
             unique_regions = list(dict.fromkeys(v["Region"] for v in regions_dict.values()))
-            unavailable = self._unavailable.setdefault(scan.account_id, set())
+            # 150 不可用集合仅本次扫描内传递，不跨扫描持久化（永远全量新鲜）
+            unavailable = set()
             per_project = len(unique_regions) * len(REGION_SCAN_OPERATIONS) + len(GLOBAL_SCAN_OPERATIONS)
             scan.total = len(scan.project_ids) * per_project
 
             for project_id in scan.project_ids:
                 if scan.stop_event.is_set():
                     break
+                scan.append_log(f"开始扫描项目 {project_id}")
                 result = scan_project_resources(
                     public_key=scan.public_key,
                     private_key=scan.private_key,
@@ -154,15 +151,20 @@ class ScanManager:
                     progress_cb=lambda ev: self._on_progress(scan, ev),
                     stop_event=scan.stop_event,
                 )
-                with self._lock:
-                    self._cache[(scan.account_id, project_id)] = {
-                        "regions": set(result["regions"]),
-                        "resources": set(result["resources"]),
-                    }
-            scan.state = "cancelled" if scan.stop_event.is_set() else "done"
+                scan.result = result
+            if scan.stop_event.is_set():
+                scan.append_log("扫描已取消")
+                scan.state = "cancelled"
+            else:
+                scan.append_log(
+                    f"扫描完成：命中 {len(scan.hit_regions)} 个地域、"
+                    f"{len(scan.hit_resources)} 种资源"
+                )
+                scan.state = "done"
         except Exception as e:
             # 扫描内部异常（如区域文件损坏）：记录 error 事件并正常终态
             scan.append_event("error", {"message": str(e)})
+            scan.append_log(f"扫描异常: {e}")
             scan.state = "done"
         finally:
             scan.finished_at = time.time()
@@ -173,15 +175,46 @@ class ScanManager:
                 if self._active is scan:
                     self._active = None
                 self._history.append(scan)
+            cb = self.on_scan_finished
+            if cb is not None:
+                try:
+                    cb(scan)
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception("on_scan_finished 回调异常")
 
     def _on_progress(self, scan: Scan, ev: dict) -> None:
-        """扫描线程回调：更新聚合状态并把事件写入 SSE buffer。"""
+        """扫描线程回调：更新聚合状态、派生日志行并写入 SSE buffer。"""
+        region = ev["region"]
+        resource = ev["resource"]
+        status = ev["status"]
         with scan.cond:
             scan.done += 1
-            if ev["status"] == "hit":
-                if ev["region"] is not None:
-                    scan.hit_regions.add(ev["region"])
-                scan.hit_resources.add(ev["resource"])
-            elif ev["status"] == "error":
+            if status == "hit":
+                count = ev.get("count", 1)
+                if region is not None:
+                    scan.hit_regions.add(region)
+                    scan.hit_counts["regions"].setdefault(region, {})[resource] = count
+                    scan.hit_counts["resources"][resource] = (
+                        scan.hit_counts["resources"].get(resource, 0) + count
+                    )
+                else:
+                    scan.hit_counts["resources"][resource] = count
+                scan.hit_resources.add(resource)
+            elif status == "error":
                 scan.errors += 1
         scan.append_event("progress", ev)
+        # 派生日志行
+        label = region or "全局"
+        if status == "hit":
+            scan.append_log(LOG_HIT.format(region=label, resource=resource,
+                                           count=ev.get("count", 1)))
+        elif status == "empty":
+            scan.append_log(LOG_EMPTY.format(region=label, resource=resource))
+        elif status == "unavailable":
+            scan.append_log(LOG_UNAVAILABLE.format(region=label, resource=resource))
+        elif status == "skipped":
+            scan.append_log(LOG_SKIPPED.format(region=label, resource=resource))
+        elif status == "error":
+            scan.append_log(LOG_ERROR.format(region=label, resource=resource,
+                                             message=ev.get("message", "探测失败")))

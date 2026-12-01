@@ -49,46 +49,67 @@ Scheduling loop shared by the Web worker:
 - `resolve_api_url(env_name, explicit)` — auto-maps "测试环境" + empty URL to `http://api-test03.ucloudadmin.com`
 
 ### `sdk/resource_scan.py`
-资源存在性扫描（「自动匹配」功能的数据源），只探测不删除：
-- `REGION_SCAN_OPERATIONS` / `GLOBAL_SCAN_OPERATIONS` — (资源名, presence_func) 注册表，presence_func(client) 只判断列表非空；镜像 delete 函数的 describe 调用
+资源存在性扫描（自动清理模式「② 扫描」的数据源），只探测不删除：
+- `REGION_SCAN_OPERATIONS` / `GLOBAL_SCAN_OPERATIONS` — (资源名, count_func) 注册表，count_func(client) **返回数量**（非布尔）；镜像 delete 函数的 describe 调用，多阶段函数返回各阶段列表长度之和（如 `_uwan_count` 求和 DescribeCEGateway + DescribePOPGW）
 - `scan_project_resources(..., regions, unavailable, progress_cb, stop_event)` — 以 (唯一 Region, 资源类型) 为粒度并发探测（`SCAN_MAX_WORKERS = 10`）；全局资源每项目探测一次（用第一个 Region 的 client）
-- 返回 150 的对加入 `unavailable` 缓存（复用 `_is_service_unavailable`），后续扫描发 `skipped` 事件跳过；done 恒精确到达 total（每对要么探测要么 skipped）
-- `AUTO_MATCH_EXCLUDED = {"VPC", "Subnet"}` — 默认 VPC/默认子网恒存在，不参与自动匹配；防火墙存在性按 `DEFAULT_FIREWALL_NAMES` 排除默认防火墙
+- 结果 schema：`{"regions": {region: {resource: count}}, "resources": {resource: total_count}, "errors": n}`；hit 进度事件带 `count` 字段；count == 0 等价于旧版「不存在」
+- 返回 150 的对加入 `unavailable` 集合（复用 `_is_service_unavailable`），**仅单次扫描内传递**（不跨扫描持久化），后续探测发 `skipped` 事件跳过；done 恒精确到达 total（每对要么探测要么 skipped）
+- `AUTO_MATCH_EXCLUDED = {"VPC", "Subnet"}` — 默认 VPC/默认子网恒存在，不参与扫描；防火墙存在性按 `DEFAULT_FIREWALL_NAMES` 排除默认防火墙
 
 ### `web/` — Flask + native HTML/CSS/JS
 Entry point: `web/app.py` → `create_app()`.
 
 **Routes:**
-- `GET /api/regions?env=prod|test` — loads `region/region.json` or `region_test.json`
+- `GET /api/regions?account_id=<id>` — 按账号解析环境后加载 `region/region.json` 或 `region_test.json`
 - `GET /api/resources` — returns `[name for name, _ in DELETE_OPERATIONS]`
 - `POST /api/projects` — calls `fetch_project_list()`, returns ordered list
-- `POST /api/tasks` — validates payload (incl. optional `cleanup_mode` ∈ parallel/zone_parallel/serial, 缺省 parallel), creates `Task`, submits to `TaskManager`
-- `GET /api/tasks/<id>/stream` — SSE stream with state + log replay + incremental logs + heartbeat
-- `POST /api/scan` — 自动匹配扫描；全部项目命中会话缓存时返回 `{cached: true, regions, resources}`，否则返回 `{scan_id, cached}`（cached 为已缓存项目的并集）
-- `GET /api/scan/<id>` / `GET /api/scan/<id>/stream` / `POST /api/scan/<id>/cancel` — 扫描状态快照 / SSE 进度流 / 取消
+- `POST /api/tasks` — 手动清理提交；校验 payload（incl. optional `cleanup_mode` ∈ parallel/zone_parallel/serial, 缺省 parallel）；**`mode_lock.auto_active()` 时 409 `MODE_CONFLICT`**
+- `GET /api/tasks/<id>` / `/stream` / `POST /stop` — 任务查询走 `_find_task()`：**手动与自动两个 TaskManager 都查**（自动任务流才能复用该 SSE 路由）；stop 只停手动任务（自动任务走 `/api/auto/run/<id>/cancel`）
+- `GET /api/mode-status` — `{manual_busy, auto_active, auto_phase}`，前端禁用状态的数据源
+- `POST /api/auto/scan` — 启动自动流程扫描；body `{account_id, project_id}`；manual_busy 或扫描/清理进行中 → 409；返回 201 `{run_id, scan_id, phase}`
+- `GET /api/auto/run/<id>` — 流程快照（phase、hit_regions/hit_resources/hit_counts、task_id、error）
+- `POST /api/auto/run/<id>/cleanup` — body `{selected_resources, cleanup_mode, time_filter}`（selected_regions 不接受前端传入，由后端按命中地域映射）；selected_resources 必须 ⊆ 扫描命中 → 否则 400；返回 `{task_id}`
+- `POST /api/auto/run/<id>/cancel` — 取消扫描或清理阶段
+- `GET /api/scan/<id>` / `GET /api/scan/<id>/stream` / `POST /api/scan/<id>/cancel` — 扫描状态快照 / SSE 进度流 / 取消（不再有 `POST /api/scan` 创建路由——扫描只能经 `/api/auto/scan` 发起）
 
 **Task queue:** `web/task_manager.py` — single worker thread, FIFO serial execution.
 - `TaskManager.submit(task)` → returns queue position (0 = immediate)
 - `TaskManager.stop(task_id)` — queued tasks removed; running tasks get `stop_event.set()`
 - Worker bridges SDK logger (`sdk.delete_all_resources`) to task buffer via `BufferHandler`
 - Private key erased in `finally` block after task completion
+- `on_task_finished` callback hook: worker `finally` **和 stop() 的排队移除分支**都会触发，wrapped in try/except — 手动 Manager 不再挂缓存失效（扫描缓存已不存在）；自动 Manager 用它推进 AutoRun 相位
 
 **Scan channel:** `web/scan_manager.py` — 独立于 TaskManager 的扫描通道（互不阻塞）
-- `ScanManager.start_scan(account, project_ids, env_name)` → `(scan, cached)`；新扫描取代（取消）旧扫描
-- 结果按 (account_id, project_id) 会话级缓存；150 不可用对按 account 缓存
-- 扫描线程进度回调 → `Scan.append_event`；私钥同样在 finally 置空
+- `ScanManager.start_scan(account, project_ids, env_name)` → `Scan`；新扫描取代（取消）旧扫描；**永远全量新鲜，无任何会话缓存**（自动清理入口必须反映真实状态）
+- 每个 progress/error 事件派生一条文本日志行（`✓ … 命中 N 个` / `- … 无资源` / `⏭ … 跳过` / `✗ … 错误`），阶段开始/完成/取消各一条，存入 `Scan.event_buffer`（deque maxlen 2000）
+- `on_scan_finished` callback hook（app.py 挂 AutoCleanupManager.on_scan_finished）在 worker finally 中 try/except 调用；私钥同样在 finally 置空
+- `Scan.hit_counts` = `{"regions": {region: {resource: count}}, "resources": {resource: total}}`
 
-**SSE protocol:** `web/sse.py` — task 流 4 event types: `state`, `log`, `heartbeat`, `end`；scan 流: `snapshot`（连接时刻聚合状态，不逐条重放历史事件）, `progress`, `heartbeat`, `end`（终态含最终命中集合）
+**Auto cleanup orchestration:** `web/auto_manager.py` — 单活跃 AutoRun 状态机：`scanning → scanned → cleaning → done | cancelled | failed`
+- `AutoCleanupManager(scan_manager, task_manager=None)` — 持独立 TaskManager 实例（复用 TaskManager 类，autostart=True，独立工作线程）
+- `start_scan(account, project_id)` — scanning/cleaning 中再发起 → `AutoConflictError`(409)；否则旧流程（scanned/终态）清空私钥进历史
+- `start_cleanup(run_id, selected_resources, cleanup_mode, time_filter)` — 相位 != scanned → `AutoStateError`；selection ⊄ 命中 → `AutoScopeError`；区域映射 `_map_regions()`：命中 Region → 该 Region 全部 LocalName（保持文件顺序）；**纯全局命中（命中地域为空）→ 环境第一个可用区作为唯一载体**
+- `cancel(run_id)` — 扫描阶段 → ScanManager.cancel；清理阶段 → TaskManager.stop
+- 终态（含被取代）都清空 AutoRun.private_key
+
+**Mode lock:** `web/mode_lock.py` — 模式级互斥（前端禁用靠它驱动，后端 409 靠它兜底）
+- `manual_busy()` — 手动 Manager snapshot 的 running + pending 非空
+- `auto_active()` — auto phase ∈ {scanning, cleaning}（scanned 待确认不占锁）
+- `as_dict()` → `{manual_busy, auto_active, auto_phase}`；只做状态查询，不做状态变更
+
+**SSE protocol:** `web/sse.py` — task 流 4 event types: `state`, `log`, `heartbeat`, `end`；scan 流: `snapshot`（连接时刻聚合状态 + counts + **最近 500 条日志**用于重连回放）, `progress`, `log`, `heartbeat`, `end`（终态含最终命中集合与 counts）
 - Multi-subscriber via `threading.Condition`
-- Log replay: first 500 buffered lines sent on connection
+- Log replay: task 流连接时重放前 500 行缓冲
 - Heartbeat: every 15s to prevent proxy timeout
 
 **Frontend:** `web/static/index.html` + `app.js` + `style.css`
-- Two-column layout: left config panel, right runtime panel (log + running + pending + history)
-- `localStorage` persists: env, public_key, selected projects/regions/resources (never private_key)
-- Collapsible log panel, auto-scroll toggle, clear button
-- Select-all / select-none buttons for projects, regions, and resources
-- 自动匹配：勾选第一个项目自动触发扫描（0→1）；批量勾选用「自动匹配」按钮；扫描中按钮变「取消扫描 (done/total)」；命中项边扫边勾选并高亮（`.auto-hit` 动画）；结果只增量勾选不覆盖手动选择；账号切换取消扫描
+- 顶部双 tab：手动清理 / 自动清理（active 下划线高亮，localStorage key `ui_mode`）；**模式级互斥**：`GET /api/mode-status` 驱动——自动运行中手动面板禁用 + 横幅「自动清理进行中，手动模式已禁用」，手动繁忙时自动面板禁用 + 反向横幅（加载、tab 切换、任务 SSE state/end 事件后 `refreshModeStatus()`）
+- 手动 tab：两栏布局（左配置右运行：日志 + 运行中/排队/历史），localStorage 持久化所选账号/项目/区域/资源（never private_key）；折叠日志、自动滚动、清空；全选/取消按钮
+- 自动 tab：四步指示器 ① 项目（账号下拉 + 项目单选）→ ② 扫描（`POST /api/auto/scan` → 扫描 SSE，进度显示在按钮「取消扫描 (done/total)」，日志流渲染进 `#auto-log`）→ ③ 命中清单（全局分组置顶 + 按地域分组只读 + 资源类型级勾选默认全选，显示真实数量）→ ④ 清理（清理模式 + 时间过滤默认「全部」+ danger「开始清理」弹确认框摘要）
+- 清理流程：确认后 `POST /api/auto/run/<id>/cleanup` → 复用 `connectTaskStream()` 渲染清理日志（手动与自动共用同一 SSE 消费函数）→ 终态 GET run 快照 → toast 摘要 + 扫描按钮变「重新扫描」（回到 ②）
+- 空态：扫描无命中 →「该项目没有可清理的资源」提示
+- 自动侧偏好用独立 localStorage 键（`auto_account_id` / `auto_project_id` / `auto_cleanup_mode`），与手动互不干扰
+- 已移除自动匹配族：`POST /api/scan` 缓存语义、0→1 项目勾选触发扫描、`.auto-hit` 高亮动画、autoChecked/prevAutoChecked 跟踪（被独立自动清理模式取代）
 
 ### `region/`
 - `region.json` — production regions

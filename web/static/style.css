@@ -1,4 +1,6 @@
 * { box-sizing: border-box; }
+/* hidden 属性必须压过作者样式（如 .layout 的 display:grid），否则双 tab 面板同时可见 */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -273,12 +275,71 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
   cursor: pointer;
 }
 
-/* 自动匹配勾选高亮 */
-.auto-hit { animation: auto-hit-flash 1.5s ease; }
-@keyframes auto-hit-flash {
-  0% { background: #DBEAFE; }
-  100% { background: transparent; }
+/* 模式 tab 栏（手动 / 自动清理） */
+.mode-tabs {
+  display: flex; gap: 24px; padding: 0 24px;
+  background: #fff; border-bottom: 1px solid #E5E7EB;
 }
+.mode-tabs button {
+  background: none; border: none; cursor: pointer;
+  font-size: 14px; color: #6B7280; padding: 10px 2px;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.mode-tabs button:hover { color: #111827; }
+.mode-tabs button.active { color: #2563EB; border-bottom-color: #2563EB; font-weight: 500; }
+
+/* 模式互斥横幅 */
+#mode-banner {
+  margin: 12px 24px 0; padding: 8px 12px;
+  background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 4px;
+  color: #92400E; font-size: 13px;
+}
+
+/* 面板禁用态：降低透明度并拦截指针事件（配合 input/button 的 disabled 语义） */
+.panel-disabled { opacity: 0.5; pointer-events: none; }
+
+/* 自动清理：四步指示器 */
+.auto-steps {
+  display: flex; gap: 12px; margin-bottom: 12px;
+  border-bottom: 1px solid #E5E7EB; padding-bottom: 8px;
+}
+.auto-step { font-size: 12px; color: #9CA3AF; }
+.auto-step.active { color: #2563EB; font-weight: 600; }
+
+/* 自动清理：项目单选列表 */
+.auto-project-list { max-height: 160px; overflow-y: auto; }
+.auto-project-list label {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 4px; cursor: pointer;
+  font-size: 13px; color: #374151;
+}
+.auto-project-list input { display: inline; width: auto; margin: 0; }
+
+/* 自动清理：命中清单 */
+.auto-hit-list { font-size: 13px; }
+.hit-group { margin-bottom: 10px; }
+.hit-group-title {
+  font-weight: 600; color: #111827; font-size: 13px; margin-bottom: 4px;
+}
+.hit-group-line { color: #4B5563; font-size: 12px; margin-left: 14px; }
+.hit-type-checks {
+  border-top: 1px dashed #E5E7EB; margin-top: 8px; padding-top: 8px;
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+}
+.hit-type-checks .type-check-title {
+  width: 100%; font-size: 12px; color: #6B7280; font-weight: 600;
+}
+.hit-type-checks label {
+  display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer;
+  font-size: 13px; color: #111827;
+}
+.hit-type-checks input { display: inline; width: auto; margin: 0; }
+
+/* 自动清理：确认弹窗摘要 */
+.confirm-summary { font-size: 14px; color: #111827; line-height: 1.6; margin: 0 0 12px; }
+
+/* 自动清理：日志阶段标题行 */
+.log-panel .line.phase-line { color: #60A5FA; font-weight: 600; }
 .account-table th, .account-table td { padding: 8px; border-bottom: 1px solid #E5E7EB; text-align: left; vertical-align: middle; }
 .account-table th { color: #6B7280; font-weight: 500; font-size: 12px; }
 .account-table td.ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

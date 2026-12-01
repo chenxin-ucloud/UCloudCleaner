@@ -128,6 +128,8 @@ class TaskManager:
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
         self._worker: Optional[threading.Thread] = None
+        # 任务进入终态后的回调（TaskManager 不感知调用方；Web 用它失效扫描缓存）
+        self.on_task_finished = None
         if autostart:
             self.start()
 
@@ -193,6 +195,13 @@ class TaskManager:
                 # 终态后唤醒所有 SSE 订阅者
                 with task.log_cond:
                     task.log_cond.notify_all()
+                # 终态回调（如失效扫描缓存）。异常不得影响 worker 循环
+                cb = self.on_task_finished
+                if cb is not None:
+                    try:
+                        cb(task)
+                    except Exception:
+                        logging.getLogger(__name__).exception("on_task_finished 回调异常")
 
     def submit(self, task: Task) -> int:
         """入队，返回任务前面还有多少个任务（含 running）。0 = 立即执行。"""
@@ -203,6 +212,7 @@ class TaskManager:
         return pos
 
     def stop(self, task_id: str) -> bool:
+        stopped_task = None
         with self._lock:
             # 排队中：直接出队
             for t in list(self._pending):
@@ -212,12 +222,22 @@ class TaskManager:
                     t.finished_at = time.time()
                     t.private_key = ""
                     self._history.append(t)
-                    return True
+                    stopped_task = t
+                    break
             # 运行中：set stop_event，worker 自然收尾
-            if self._running and self._running.task_id == task_id:
+            if stopped_task is None and self._running and self._running.task_id == task_id:
                 self._running.stop_event.set()
                 return True
-        return False
+        if stopped_task is None:
+            return False
+        # 与 worker 终态一致：排队移除也触发终态回调
+        cb = self.on_task_finished
+        if cb is not None:
+            try:
+                cb(stopped_task)
+            except Exception:
+                logging.getLogger(__name__).exception("on_task_finished 回调异常")
+        return True
 
     def get(self, task_id: str) -> Optional[Task]:
         with self._lock:

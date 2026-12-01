@@ -10,7 +10,12 @@
     <h1>UCloud Cleaner</h1>
     <span class="queue-badge" id="queue-badge">队列: 0</span>
   </header>
-  <main class="layout">
+  <nav class="mode-tabs">
+    <button type="button" id="tab-manual" class="active">手动清理</button>
+    <button type="button" id="tab-auto">自动清理</button>
+  </nav>
+  <div id="mode-banner" hidden></div>
+  <main class="layout" id="manual-panel">
     <section class="panel form-panel">
       <h2>任务配置</h2>
       <label>账号
@@ -21,8 +26,6 @@
       </label>
       <div style="margin-bottom: 10px;">
         <button class="btn btn-sm btn-secondary" id="fetch-projects">获取项目</button>
-        <button class="btn btn-sm btn-secondary" id="auto-match" disabled>自动匹配</button>
-        <span id="scan-msg" class="error-text" style="margin-left: 8px; display: inline;"></span>
         <span id="projects-msg" class="error-text" style="margin-left: 8px; display: inline;"></span>
       </div>
 
@@ -121,6 +124,98 @@
     </section>
   </main>
 
+  <!-- 自动清理面板（与手动模式互斥） -->
+  <main class="layout" id="auto-panel" hidden>
+    <section class="panel" id="auto-config-panel">
+      <div id="auto-steps" class="auto-steps">
+        <span class="auto-step active" data-step="1">① 项目</span>
+        <span class="auto-step" data-step="2">② 扫描</span>
+        <span class="auto-step" data-step="3">③ 清单</span>
+        <span class="auto-step" data-step="4">④ 清理</span>
+      </div>
+
+      <fieldset>
+        <legend>① 项目</legend>
+        <label>账号
+          <div class="account-row">
+            <select id="auto-account"></select>
+          </div>
+        </label>
+        <div style="margin-bottom: 10px;">
+          <button class="btn btn-sm btn-secondary" id="auto-fetch-projects">获取项目</button>
+          <span id="auto-projects-msg" class="error-text" style="margin-left: 8px; display: inline;"></span>
+        </div>
+        <div id="auto-projects" class="auto-project-list"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>② 扫描</legend>
+        <button id="auto-scan-btn" class="btn btn-primary">开始扫描</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>③ 命中清单</legend>
+        <div id="auto-hit-list" class="auto-hit-list">
+          <p class="empty-hint">扫描后显示命中清单</p>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>④ 清理</legend>
+        <label>清理模式
+          <select id="auto-mode">
+            <option value="parallel">并行</option>
+            <option value="zone_parallel">可用区并行</option>
+            <option value="serial">串行</option>
+          </select>
+        </label>
+        <label>时间范围
+          <select id="auto-time">
+            <option value="">全部</option>
+            <option value="1h">1 小时</option>
+            <option value="6h">6 小时</option>
+            <option value="12h">12 小时</option>
+            <option value="1d">1 天</option>
+            <option value="3d">3 天</option>
+            <option value="7d">7 天</option>
+            <option value="15d">15 天</option>
+            <option value="30d">30 天</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+        <div id="auto-custom-time-range" class="hidden">
+          <label>开始 <input type="datetime-local" id="auto-custom-start" /></label>
+          <label>结束 <input type="datetime-local" id="auto-custom-end" /></label>
+        </div>
+        <button id="auto-cleanup-btn" class="btn btn-danger">开始清理</button>
+        <p id="auto-error" class="error-text"></p>
+      </fieldset>
+    </section>
+
+    <section class="panel" id="auto-runtime-panel">
+      <div id="auto-log-section" class="log-section">
+        <div class="log-header" id="auto-log-header">
+          <span class="log-caret" id="auto-log-caret">▾</span>
+          <span class="log-title">自动清理日志</span>
+          <span class="log-count" id="auto-log-count">0 条</span>
+          <div class="log-header-actions">
+            <label><input type="checkbox" id="auto-autoscroll" checked /> 自动滚动</label>
+            <button class="btn btn-secondary btn-sm" id="auto-clear-logs">清空日志</button>
+          </div>
+        </div>
+        <div class="log-panel" id="auto-log"></div>
+      </div>
+
+      <h2>运行中</h2>
+      <div id="auto-running-block">
+        <p class="empty-hint">暂无运行中的自动流程</p>
+      </div>
+
+      <h2>历史 <span id="auto-history-count">(0)</span></h2>
+      <div id="auto-history-list"></div>
+    </section>
+  </main>
+
   <!-- 账号管理 -->
   <div id="account-modal" class="modal hidden">
     <div class="modal-box modal-page">
@@ -170,6 +265,21 @@
             <button type="button" class="btn btn-secondary" id="acc-form-cancel">返回列表</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自动清理确认弹窗 -->
+  <div id="auto-confirm" class="modal hidden">
+    <div class="modal-box modal-page">
+      <div class="modal-head">
+        <h3>确认开始清理</h3>
+        <button type="button" class="modal-close" id="auto-confirm-close">×</button>
+      </div>
+      <p id="auto-confirm-summary" class="confirm-summary"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="auto-confirm-yes">确认清理</button>
+        <button type="button" class="btn btn-secondary" id="auto-confirm-no">取消</button>
       </div>
     </div>
   </div>
