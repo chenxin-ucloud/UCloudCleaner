@@ -926,17 +926,29 @@ function renderModeBanner(status) {
   }
 }
 
+function setTabLocks(autoRunning, manualBusy) {
+  // 互斥升级到 Tab 切换层：一种模式运行时，另一模式 Tab 直接禁用
+  const tabManual = $("#tab-manual");
+  const tabAuto = $("#tab-auto");
+  if (tabManual) tabManual.disabled = autoRunning;   // 自动运行中 → 手动 Tab 禁用
+  if (tabAuto) tabAuto.disabled = manualBusy;        // 手动繁忙 → 自动 Tab 禁用
+}
+
 async function refreshModeStatus() {
   try {
     const status = await api("/api/mode-status");
     renderModeBanner(status);
     setManualDisabled(status.auto_active);
+    setTabLocks(status.auto_active, status.manual_busy);
     // 自动侧：锁标志交给 updateAutoControls 合并进各控件禁用态——
     // 不能在这里盲设 disabled，否则会覆盖相位规则（清理中账号/项目被重新启用）
     state.autoLocked = status.manual_busy;
     const autoPanel = $("#auto-panel");
     if (autoPanel) autoPanel.classList.toggle("panel-disabled", state.autoLocked);
     updateAutoControls();
+    // 页面加载恢复的 Tab 恰被禁用（互斥进行中）时，自动切到可用 Tab
+    if (state.mode === "auto" && status.manual_busy) switchMode("manual");
+    else if (state.mode === "manual" && status.auto_active) switchMode("auto");
   } catch (e) {
     console.warn("refreshModeStatus failed", e);
   }
@@ -1202,14 +1214,23 @@ function renderAutoRunningBlock() {
   const root = $("#auto-running-block");
   if (!root) return;
   const phase = state.auto.phase;
-  if (!phase) {
+  // 仅真正运行中的相位（scanning/cleaning）占「运行中」区块；
+  // scanned（待确认）与终态（done/cancelled/failed）不再显示任务卡
+  if (phase !== "scanning" && phase !== "cleaning") {
     root.innerHTML = '<p class="empty-hint">暂无运行中的自动流程</p>';
     return;
   }
+  const actions = phase === "cleaning"
+    ? '<div class="actions"><button class="btn btn-danger" id="auto-stop-btn">停止</button></div>'
+    : "";
   root.innerHTML = `
     <div class="task-card">
       <div class="meta">${statusTag(phase)} <code>${escapeHtml(state.auto.runId || "")}</code> · 项目 ${escapeHtml(state.auto.projectId || "")}</div>
+      ${actions}
     </div>`;
+  if (phase === "cleaning") {
+    $("#auto-stop-btn").addEventListener("click", cancelAutoCleanup);
+  }
 }
 
 async function refreshAutoHistory() {
@@ -1265,12 +1286,15 @@ async function startAutoScan() {
     state.auto.scanId = body.scan_id;
     state.auto.phase = body.phase;
     openAutoScanStream(body.scan_id, seq);
+    // 扫描进入 running：立即刷新互斥横幅与 Tab 禁用，无需切换 Tab 触发
+    refreshModeStatus();
   } catch (e) {
     if (seq !== state.auto.seq) return;
     state.auto.phase = "";
     appendAutoLogItem({ level: "ERROR", line: e.message, ts: Date.now() / 1000 });
     updateAutoControls();
     renderAutoRunningBlock();
+    refreshModeStatus();
   }
 }
 
@@ -1356,6 +1380,19 @@ async function cancelAutoScan() {
     // 终态由扫描 SSE 的 end 事件带回（finalizeAutoScan）
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = "取消扫描"; }
+  }
+}
+
+async function cancelAutoCleanup() {
+  const runId = state.auto.runId;
+  if (!runId) return;
+  const btn = $("#auto-stop-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "停止中..."; }
+  try {
+    await api(`/api/auto/run/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+    // 终态由清理任务 SSE 的 end 事件带回（finalizeAutoCleanup）
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "停止"; }
   }
 }
 

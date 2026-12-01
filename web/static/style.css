@@ -286,14 +286,17 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
   border-bottom: 2px solid transparent; margin-bottom: -1px;
   transition: color 0.15s ease, border-color 0.15s ease;
 }
-.mode-tabs button:hover { color: #111827; }
+.mode-tabs button:not(:disabled):hover { color: #111827; }
 .mode-tabs button.active { color: #2563EB; border-bottom-color: #2563EB; font-weight: 500; }
+/* 互斥进行中：另一模式 Tab 禁用 */
+.mode-tabs button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* 模式互斥横幅 */
+/* 模式互斥横幅：常驻 header 区域（topbar 中部 chip），无需切换 Tab 即可见 */
 #mode-banner {
-  margin: 12px 24px 0; padding: 8px 12px;
-  background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 4px;
+  margin: 0 auto; padding: 4px 12px;
+  background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 999px;
   color: #92400E; font-size: 13px;
+  white-space: nowrap;
 }
 
 /* 面板禁用态：降低透明度并拦截指针事件（配合 input/button 的 disabled 语义） */
