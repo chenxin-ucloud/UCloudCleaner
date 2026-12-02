@@ -324,9 +324,6 @@ legend { font-size: 12px; color: #4B5563; padding: 0 4px; }
 /* 自动清理：清理模式与时间范围之间的间距 */
 #auto-mode { margin-bottom: 10px; }
 
-/* 自动清理：运行日志标题旁的项目名 */
-.log-project { color: #6B7280; font-size: 12px; font-weight: 400; }
-
 /* 自动清理：确认弹窗摘要 */
 .confirm-summary { font-size: 14px; color: #111827; line-height: 1.6; margin: 0 0 12px; }
 

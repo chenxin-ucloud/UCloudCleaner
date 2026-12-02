@@ -276,7 +276,9 @@ def create_app(testing: bool = False) -> Tuple[Flask, TaskManager]:
             if mode_lock.manual_busy():
                 return _err("MODE_CONFLICT", 409, "手动清理进行中，请等待完成或取消")
             try:
-                run = auto_manager.start_scan(acct, pid)
+                run = auto_manager.start_scan(
+                    acct, pid, project_name=payload.get("project_name") or ""
+                )
             except AutoConflictError as e:
                 return _err("MODE_CONFLICT", 409, str(e))
         return jsonify(run_id=run.run_id, scan_id=run.scan_id, phase=run.phase), 201

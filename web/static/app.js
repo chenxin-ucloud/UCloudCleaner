@@ -1157,13 +1157,6 @@ async function fetchAutoProjects() {
   }
 }
 
-function updateAutoLogProject() {
-  const el = $("#auto-log-project");
-  if (!el) return;
-  const p = state.auto.projects.find((x) => x.project_id === state.auto.projectId);
-  el.textContent = p ? `· ${p.name}` : "";
-}
-
 function renderAutoProjects() {
   const root = $("#auto-projects");
   if (!root) return;
@@ -1183,7 +1176,6 @@ function renderAutoProjects() {
       if (!rb.checked) return;
       // 切换项目：作废旧流程（流程进行中时 radio 已被禁用，不会走到这里）
       state.auto.projectId = p.project_id;
-      updateAutoLogProject();
       state.auto.runId = "";
       state.auto.scanId = "";
       state.auto.taskId = "";
@@ -1199,7 +1191,6 @@ function renderAutoProjects() {
     label.appendChild(document.createTextNode(`${p.name} (${p.project_id})`));
     root.appendChild(label);
   }
-  updateAutoLogProject();
 }
 
 // ---------- 自动清理：扫描流程 ----------
@@ -1276,10 +1267,15 @@ async function startAutoScan() {
   updateAutoControls();
   renderAutoRunningBlock();
   try {
+    const proj = state.auto.projects.find((p) => p.project_id === state.auto.projectId);
     const body = await api("/api/auto/scan", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ account_id: state.auto.accountId, project_id: state.auto.projectId }),
+      body: JSON.stringify({
+        account_id: state.auto.accountId,
+        project_id: state.auto.projectId,
+        project_name: proj ? proj.name : "",
+      }),
     });
     if (seq !== state.auto.seq) return;
     state.auto.runId = body.run_id;

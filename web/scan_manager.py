@@ -36,6 +36,7 @@ class Scan:
     private_key: str = ""  # 进终态后由 ScanManager 立刻置空
     base_url: str = ""
     project_ids: List[str] = field(default_factory=list)
+    project_name: str = ""  # 展示用项目名（来自前端项目列表），用于扫描完成日志行
     state: str = "running"  # running | done | cancelled
     done: int = 0
     total: int = 0
@@ -89,7 +90,7 @@ class ScanManager:
         self.on_scan_finished = None
 
     def start_scan(self, account: dict, project_ids: List[str], env_name: str,
-                   scan_id: Optional[str] = None) -> Scan:
+                   scan_id: Optional[str] = None, project_name: str = "") -> Scan:
         """发起一次全量新鲜扫描；新扫描取代（取消）旧扫描。
 
         scan_id 可由调用方预生成（AutoCleanupManager 在启动线程前写入 run，
@@ -103,6 +104,7 @@ class ScanManager:
             private_key=account["private_key"],
             base_url=account.get("base_url") or "",
             project_ids=list(project_ids),
+            project_name=project_name,
         )
         with self._lock:
             if self._active:
@@ -156,8 +158,13 @@ class ScanManager:
                 scan.append_log("扫描已取消")
                 scan.state = "cancelled"
             else:
+                # 项目信息原样显示项目列表格式：名称 (ID)
+                project_part = (
+                    f"项目 {scan.project_name} ({scan.project_ids[0]})，"
+                    if scan.project_name else ""
+                )
                 scan.append_log(
-                    f"扫描完成：命中 {len(scan.hit_regions)} 个地域、"
+                    f"扫描完成：{project_part}命中 {len(scan.hit_regions)} 个地域、"
                     f"{len(scan.hit_resources)} 种资源"
                 )
                 scan.state = "done"

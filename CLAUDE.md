@@ -66,7 +66,7 @@ Entry point: `web/app.py` → `create_app()`.
 - `POST /api/tasks` — 手动清理提交；校验 payload（incl. optional `cleanup_mode` ∈ parallel/zone_parallel/serial, 缺省 parallel）；**`mode_lock.auto_active()` 时 409 `MODE_CONFLICT`**
 - `GET /api/tasks/<id>` / `/stream` / `POST /stop` — 任务查询走 `_find_task()`：**手动与自动两个 TaskManager 都查**（自动任务流才能复用该 SSE 路由）；stop 只停手动任务（自动任务走 `/api/auto/run/<id>/cancel`）
 - `GET /api/mode-status` — `{manual_busy, auto_active, auto_phase}`，前端禁用状态的数据源
-- `POST /api/auto/scan` — 启动自动流程扫描；body `{account_id, project_id}`；manual_busy 或扫描/清理进行中 → 409；返回 201 `{run_id, scan_id, phase}`
+- `POST /api/auto/scan` — 启动自动流程扫描；body `{account_id, project_id, project_name?}`（project_name 为展示用，随扫描完成日志行输出）；manual_busy 或扫描/清理进行中 → 409；返回 201 `{run_id, scan_id, phase}`
 - `GET /api/auto/run/<id>` — 流程快照（phase、hit_regions/hit_resources/hit_counts、task_id、error）
 - `POST /api/auto/run/<id>/cleanup` — body `{selected_resources, cleanup_mode, time_filter}`（selected_regions 不接受前端传入，由后端按命中地域映射）；selected_resources 必须 ⊆ 扫描命中 → 否则 400；返回 `{task_id}`
 - `POST /api/auto/run/<id>/cancel` — 取消扫描或清理阶段
@@ -80,14 +80,14 @@ Entry point: `web/app.py` → `create_app()`.
 - `on_task_finished` callback hook: worker `finally` **和 stop() 的排队移除分支**都会触发，wrapped in try/except — 手动 Manager 不再挂缓存失效（扫描缓存已不存在）；自动 Manager 用它推进 AutoRun 相位
 
 **Scan channel:** `web/scan_manager.py` — 独立于 TaskManager 的扫描通道（互不阻塞）
-- `ScanManager.start_scan(account, project_ids, env_name)` → `Scan`；新扫描取代（取消）旧扫描；**永远全量新鲜，无任何会话缓存**（自动清理入口必须反映真实状态）
+- `ScanManager.start_scan(account, project_ids, env_name, scan_id=None, project_name="")` → `Scan`；新扫描取代（取消）旧扫描；**永远全量新鲜，无任何会话缓存**（自动清理入口必须反映真实状态）；扫描完成日志行含项目信息：`扫描完成：项目 {名称} ({ID})，命中 N 个地域、M 种资源`（无 project_name 时省略项目段）
 - 每个 progress/error 事件派生一条文本日志行（`✓ … 命中 N 个` / `- … 无资源` / `⏭ … 跳过` / `✗ … 错误`），阶段开始/完成/取消各一条，存入 `Scan.event_buffer`（deque maxlen 2000）
 - `on_scan_finished` callback hook（app.py 挂 AutoCleanupManager.on_scan_finished）在 worker finally 中 try/except 调用；私钥同样在 finally 置空
 - `Scan.hit_counts` = `{"regions": {region: {resource: count}}, "resources": {resource: total}}`
 
 **Auto cleanup orchestration:** `web/auto_manager.py` — 单活跃 AutoRun 状态机：`scanning → scanned → cleaning → done | cancelled | failed`
 - `AutoCleanupManager(scan_manager, task_manager=None)` — 持独立 TaskManager 实例（复用 TaskManager 类，autostart=True，独立工作线程）
-- `start_scan(account, project_id)` — scanning/cleaning 中再发起 → `AutoConflictError`(409)；否则旧流程（scanned/终态）清空私钥进历史
+- `start_scan(account, project_id, project_name="")` — scanning/cleaning 中再发起 → `AutoConflictError`(409)；否则旧流程（scanned/终态）清空私钥进历史；project_name 存入 AutoRun（`to_public_dict` 含该字段）并透传 ScanManager
 - `start_cleanup(run_id, selected_resources, cleanup_mode, time_filter)` — 相位 != scanned → `AutoStateError`；selection ⊄ 命中 → `AutoScopeError`；区域映射 `_map_regions()`：命中 Region → 该 Region 全部 LocalName（保持文件顺序）；**纯全局命中（命中地域为空）→ 环境第一个可用区作为唯一载体**
 - `cancel(run_id)` — 扫描阶段 → ScanManager.cancel；清理阶段 → TaskManager.stop
 - 终态（含被取代）都清空 AutoRun.private_key
@@ -105,7 +105,7 @@ Entry point: `web/app.py` → `create_app()`.
 **Frontend:** `web/static/index.html` + `app.js` + `style.css`
 - 顶部双 tab：手动清理 / 自动清理（active 下划线高亮，localStorage key `ui_mode`）；**模式级互斥**：`GET /api/mode-status` 驱动——一种模式运行时另一模式 **Tab 按钮禁用**（`setTabLocks`），互斥横幅**常驻 topbar header 区域**（无需切换 Tab 即可见），面板/控件禁用保留为兜底；加载、扫描发起、清理提交、tab 切换、任务 SSE state/end 事件后 `refreshModeStatus()`；页面加载恢复的 Tab 若被禁用，自动切到可用 Tab
 - 手动 tab：两栏布局（左配置右运行：日志 + 运行中/排队/历史），localStorage 持久化所选账号/项目/区域/资源（never private_key）；折叠日志、自动滚动、清空；全选/取消按钮
-- 自动 tab：三步指示器 ① 项目（账号下拉 + 项目单选；选择账号后自动获取项目列表，复用清理模式交互）→ ② 扫描（`POST /api/auto/scan` → 扫描 SSE，进度显示在按钮「取消扫描 (done/total)」，日志流渲染进 `#auto-log`）→ ③ 清理（清理模式单选平铺 parallel/zone_parallel/serial，与手动一致；时间过滤默认「全部」；danger「开始清理」弹确认框摘要；无独立命中清单区域——命中详情经运行日志查看，清理范围为扫描命中的全部资源类型）
+- 自动 tab：三步指示器 ① 项目（账号下拉 + 项目单选；选择账号后自动获取项目列表，复用清理模式交互）→ ② 扫描（`POST /api/auto/scan` 携带 project_name → 扫描 SSE，进度显示在按钮「取消扫描 (done/total)」，日志流渲染进 `#auto-log`；项目信息显示在**扫描完成日志行**，原样项目列表「名称 (ID)」格式，不在标题处）→ ③ 清理（清理模式单选平铺 parallel/zone_parallel/serial，与手动一致；时间过滤默认「全部」；danger「开始清理」弹确认框摘要；无独立命中清单区域——命中详情经运行日志查看，清理范围为扫描命中的全部资源类型）
 - 清理流程：确认后 `POST /api/auto/run/<id>/cleanup` → 复用 `connectTaskStream()` 渲染清理日志（手动与自动共用同一 SSE 消费函数）→ 终态 GET run 快照 → toast 摘要 + 扫描按钮变「重新扫描」（回到 ②）；清理阶段「运行中」区块显示任务卡并带「停止」按钮（`POST /api/auto/run/<id>/cancel`），scanned（待确认）与终态不占「运行中」区块
 - 空态：扫描无命中 → 错误行提示「该项目没有可清理的资源」（开始清理按钮保持禁用）
 - 自动侧偏好用独立 localStorage 键（`auto_account_id` / `auto_project_id` / `auto_cleanup_mode`），与手动互不干扰

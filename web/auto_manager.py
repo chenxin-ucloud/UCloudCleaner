@@ -48,6 +48,7 @@ class AutoRun:
     public_key: str = ""
     private_key: str = ""  # 终态或被取代时清空
     project_id: str = ""
+    project_name: str = ""  # 展示用项目名（来自前端项目列表）
     phase: str = "scanning"  # scanning | scanned | cleaning | done | cancelled | failed
     scan_id: Optional[str] = None
     task_id: Optional[str] = None
@@ -66,6 +67,7 @@ class AutoRun:
             "account_name": self.account_name,
             "env_name": self.env_name,
             "project_id": self.project_id,
+            "project_name": self.project_name,
             "phase": self.phase,
             "scan_id": self.scan_id,
             "task_id": self.task_id,
@@ -114,7 +116,7 @@ class AutoCleanupManager:
 
     # ---------- 流程编排 ----------
 
-    def start_scan(self, account: dict, project_id: str) -> AutoRun:
+    def start_scan(self, account: dict, project_id: str, project_name: str = "") -> AutoRun:
         """发起新自动流程（扫描阶段）。运行中（scanning/cleaning）→ 409。"""
         with self._lock:
             if self._run and self._run.phase in _ACTIVE_PHASES:
@@ -135,11 +137,13 @@ class AutoCleanupManager:
                 public_key=account["public_key"],
                 private_key=account["private_key"],
                 project_id=project_id,
+                project_name=project_name,
                 scan_id=scan_id,
             )
             self._run = run
         scan = self.scan_manager.start_scan(
-            account, [project_id], env_name=run.env_name, scan_id=scan_id
+            account, [project_id], env_name=run.env_name,
+            scan_id=scan_id, project_name=project_name,
         )
         return run
 
