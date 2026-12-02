@@ -104,6 +104,15 @@
           <span class="log-title">运行日志</span>
           <span class="log-count" id="log-count">0 条</span>
           <div class="log-header-actions">
+            <label>级别
+              <select id="log-level-filter" class="level-filter">
+                <option value="">全部</option>
+                <option value="INFO">INFO</option>
+                <option value="WARNING">WARNING</option>
+                <option value="ERROR">ERROR</option>
+              </select>
+            </label>
+            <button class="btn btn-secondary btn-sm wrap-toggle" id="log-wrap-toggle" aria-pressed="true" title="日志换行开关">换行</button>
             <label><input type="checkbox" id="autoscroll" checked /> 自动滚动</label>
             <button class="btn btn-secondary btn-sm" id="clear-logs">清空日志</button>
           </div>
@@ -190,6 +199,15 @@
           <span class="log-title">运行日志</span>
           <span class="log-count" id="auto-log-count">0 条</span>
           <div class="log-header-actions">
+            <label>级别
+              <select id="auto-log-level-filter" class="level-filter">
+                <option value="">全部</option>
+                <option value="INFO">INFO</option>
+                <option value="WARNING">WARNING</option>
+                <option value="ERROR">ERROR</option>
+              </select>
+            </label>
+            <button class="btn btn-secondary btn-sm wrap-toggle" id="auto-log-wrap-toggle" aria-pressed="true" title="日志换行开关">换行</button>
             <label><input type="checkbox" id="auto-autoscroll" checked /> 自动滚动</label>
             <button class="btn btn-secondary btn-sm" id="auto-clear-logs">清空日志</button>
           </div>

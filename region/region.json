@@ -40,11 +40,6 @@
         "Zone": "cn-sh2-03"
     },
     {
-        "LocalName": "金融云-华东（上海）可用区A",
-        "Region": "cn-sh",
-        "Zone": "cn-sh-01"
-    },
-    {
         "LocalName": "华南（广州）可用区B",
         "Region": "cn-gd",
         "Zone": "cn-gd-02"

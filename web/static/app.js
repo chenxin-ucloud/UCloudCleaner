@@ -14,6 +14,8 @@ const state = {
   historyCollapsed: {},    // task_id -> bool；默认收起
   currentLogTaskId: null,
   logCount: 0,
+  logLevelFilter: "",     // 日志级别过滤（""=全部 | INFO | WARNING | ERROR），两种清理模式共享
+  logWrap: true,          // 日志换行开关（true=换行），两种清理模式共享
   editingAccount: null,    // 正在编辑的账号 ID；null = 新增
   selectedAccountIds: new Set(),  // 批量选择的账号 ID
   timeFilter: "",          // 时间范围下拉值："", "1h", "6h", ..., "custom"
@@ -677,6 +679,7 @@ function appendLog(taskId, item) {
   if (!pane) return;
   const div = document.createElement("div");
   div.className = `line ${item.level || "INFO"}`;
+  if (!lineMatchesFilter(div)) div.hidden = true;
   const ts = new Date((item.ts || 0) * 1000).toLocaleTimeString();
   div.textContent = `${ts} [${item.level}] ${item.line}`;
   pane.appendChild(div);
@@ -684,6 +687,58 @@ function appendLog(taskId, item) {
   updateLogBadge();
   const auto = $("#autoscroll");
   if (auto && auto.checked) pane.scrollTop = pane.scrollHeight;
+}
+
+// ---------- 日志级别过滤（两种清理模式共享同一设置） ----------
+const LOG_FILTER_KEY = "log_level_filter";
+
+// 行是否匹配当前级别过滤：按级别类名精确匹配（phase-line 归 INFO 处理）
+function lineMatchesFilter(el) {
+  const filter = state.logLevelFilter || "";
+  if (!filter) return true;
+  return el.classList.contains(filter);
+}
+
+// 将过滤应用到两个日志面板的既有行
+function applyLogLevelFilter() {
+  ["#log-panel", "#auto-log"].forEach((sel) => {
+    const pane = $(sel);
+    if (!pane) return;
+    pane.querySelectorAll(".line").forEach((el) => {
+      el.hidden = !lineMatchesFilter(el);
+    });
+  });
+}
+
+// 设置过滤级别：更新共享状态、持久化、同步两个下拉、应用
+function setLogLevelFilter(value) {
+  state.logLevelFilter = value || "";
+  localStorage.setItem(LOG_FILTER_KEY, state.logLevelFilter);
+  const sel1 = $("#log-level-filter");
+  const sel2 = $("#auto-log-level-filter");
+  if (sel1) sel1.value = state.logLevelFilter;
+  if (sel2) sel2.value = state.logLevelFilter;
+  applyLogLevelFilter();
+}
+
+// ---------- 日志换行开关（两种清理模式共享同一设置） ----------
+const LOG_WRAP_KEY = "log_wrap";
+
+// 设置换行开关：更新共享状态、持久化、同步两个按钮与两个面板
+function setLogWrap(on) {
+  state.logWrap = !!on;
+  localStorage.setItem(LOG_WRAP_KEY, state.logWrap ? "1" : "0");
+  ["#log-panel", "#auto-log"].forEach((sel) => {
+    const pane = $(sel);
+    if (pane) pane.classList.toggle("nowrap", !state.logWrap);
+  });
+  ["#log-wrap-toggle", "#auto-log-wrap-toggle"].forEach((sel) => {
+    const btn = $(sel);
+    if (btn) {
+      btn.classList.toggle("on", state.logWrap);
+      btn.setAttribute("aria-pressed", state.logWrap ? "true" : "false");
+    }
+  });
 }
 
 // ---------- 表单 ----------
@@ -812,6 +867,14 @@ function bindForm() {
   });
   $("#auto-time").addEventListener("change", () => { toggleAutoCustomTimeRange(); });
   $("#auto-clear-logs").addEventListener("click", resetAutoLog);
+
+  // 日志级别过滤：两个下拉共享同一设置（任一变化即同步另一侧）
+  $("#log-level-filter").addEventListener("change", (e) => setLogLevelFilter(e.target.value));
+  $("#auto-log-level-filter").addEventListener("change", (e) => setLogLevelFilter(e.target.value));
+
+  // 日志换行开关：两个按钮共享同一设置（任一变化即同步另一侧）
+  $("#log-wrap-toggle").addEventListener("click", () => setLogWrap(!state.logWrap));
+  $("#auto-log-wrap-toggle").addEventListener("click", () => setLogWrap(!state.logWrap));
   $("#auto-log-header").addEventListener("click", (e) => {
     if (e.target.closest(".log-header-actions")) return;
     const section = $("#auto-log-section");
@@ -1014,6 +1077,7 @@ function appendAutoLogItem(item) {
   if (!pane) return;
   const div = document.createElement("div");
   div.className = `line ${item.level || "INFO"}`;
+  if (!lineMatchesFilter(div)) div.hidden = true;
   const ts = new Date((item.ts || 0) * 1000).toLocaleTimeString();
   div.textContent = `${ts} [${item.level}] ${item.line}`;
   pane.appendChild(div);
@@ -1026,7 +1090,8 @@ function appendAutoLogText(text) {
   const pane = $("#auto-log");
   if (!pane) return;
   const div = document.createElement("div");
-  div.className = "line phase-line";
+  div.className = "line INFO phase-line";  // 阶段行归 INFO，参与级别过滤
+  if (!lineMatchesFilter(div)) div.hidden = true;
   div.textContent = text;
   pane.appendChild(div);
   state.auto.logCount += 1;
@@ -1513,6 +1578,14 @@ async function main() {
   toggleCustomTimeRange();
   // 恢复清理模式选择
   restoreCleanupMode();
+  // 恢复日志级别过滤（两种清理模式共享）
+  state.logLevelFilter = localStorage.getItem(LOG_FILTER_KEY) || "";
+  const lf1 = $("#log-level-filter");
+  if (lf1) lf1.value = state.logLevelFilter;
+  const lf2 = $("#auto-log-level-filter");
+  if (lf2) lf2.value = state.logLevelFilter;
+  // 恢复日志换行开关（两种清理模式共享；setLogWrap 同步两个按钮与面板）
+  setLogWrap(localStorage.getItem(LOG_WRAP_KEY) !== "0");
   // 自动清理面板初始化
   loadAutoPrefs();
   await loadAccounts();
