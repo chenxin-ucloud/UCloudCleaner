@@ -37,6 +37,7 @@ The core deletion engine. Key points:
 - `fetch_project_list(public_key, private_key, base_url=None)` — returns project list sorted by `CreateTime` ascending; format `[{"project_id": "...", "name": "...", "create_time": 123}, ...]`
 - `DELETE_OPERATIONS` — module-level list of `(resource_name, delete_func)` tuples; Web filters this list based on user selection
 - delete 函数统一签名 `(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1)`；`item_limit` > 1 时列表内并发删除（`_for_each_concurrent`），多阶段资源（UGN/PathX/IPSecVPN 等）阶段间仍严格顺序
+- **全部删除函数**（19 个）外层列表获取遇 150 服务未部署**静默跳过**（不打印日志，非 150 异常仍 error）；多阶段函数各阶段独立判定；默认防火墙跳过同样不打印
 - `logger` has **no handlers at module level** — Web attaches `BufferHandler`; CLI callers call `setup_file_logging()`
 - Deletion order matters: UHost → UDisk (15-second wait after UHost to let disks detach) → NATGW → ... → IPv6GW → UAAA → Subnet → VPC
 
@@ -53,7 +54,7 @@ Scheduling loop shared by the Web worker:
 - `REGION_SCAN_OPERATIONS` / `GLOBAL_SCAN_OPERATIONS` — (资源名, count_func) 注册表，count_func(client) **返回数量**（非布尔）；镜像 delete 函数的 describe 调用，多阶段函数返回各阶段列表长度之和（如 `_uwan_count` 求和 DescribeCEGateway + DescribePOPGW）
 - `scan_project_resources(..., regions, unavailable, progress_cb, stop_event)` — 以 (唯一 Region, 资源类型) 为粒度并发探测（`SCAN_MAX_WORKERS = 10`）；全局资源每项目探测一次（用第一个 Region 的 client）
 - 结果 schema：`{"regions": {region: {resource: count}}, "resources": {resource: total_count}, "errors": n}`；hit 进度事件带 `count` 字段；count == 0 等价于旧版「不存在」
-- 返回 150 的对加入 `unavailable` 集合（复用 `_is_service_unavailable`），**仅单次扫描内传递**（不跨扫描持久化），后续探测发 `skipped` 事件跳过；done 恒精确到达 total（每对要么探测要么 skipped）
+- 返回 150 的对加入 `unavailable` 集合（复用 `_is_service_unavailable`），**仅单次扫描内传递**（不跨扫描持久化），后续探测发 `skipped` 事件跳过；done 恒精确到达 total（每对要么探测要么 skipped）；unavailable/skipped 不派生日志行（服务未部署的资源类型静默排除，进度事件照发）
 - `AUTO_MATCH_EXCLUDED = {"VPC", "Subnet"}` — 默认 VPC/默认子网恒存在，不参与扫描；防火墙存在性按 `DEFAULT_FIREWALL_NAMES` 排除默认防火墙
 
 ### `web/` — Flask + native HTML/CSS/JS
@@ -81,7 +82,7 @@ Entry point: `web/app.py` → `create_app()`.
 
 **Scan channel:** `web/scan_manager.py` — 独立于 TaskManager 的扫描通道（互不阻塞）
 - `ScanManager.start_scan(account, project_ids, env_name, scan_id=None, project_name="")` → `Scan`；新扫描取代（取消）旧扫描；**永远全量新鲜，无任何会话缓存**（自动清理入口必须反映真实状态）；扫描完成日志行含项目信息：`扫描完成：项目 {名称} ({ID})，命中 N 个地域、M 种资源`（无 project_name 时省略项目段）
-- 每个 progress/error 事件派生一条文本日志行（`✓ … 命中 N 个` / `- … 无资源` / `⏭ … 跳过` / `✗ … 错误`），阶段开始/完成/取消各一条，存入 `Scan.event_buffer`（deque maxlen 2000）
+- 每个 progress/error 事件派生一条文本日志行（`✓ … 命中 N 个` / `- … 无资源` / `✗ … 错误`；unavailable/skipped 静默不打印），阶段开始/完成/取消各一条，存入 `Scan.event_buffer`（deque maxlen 2000）
 - `on_scan_finished` callback hook（app.py 挂 AutoCleanupManager.on_scan_finished）在 worker finally 中 try/except 调用；私钥同样在 finally 置空
 - `Scan.hit_counts` = `{"regions": {region: {resource: count}}, "resources": {resource: total}}`
 

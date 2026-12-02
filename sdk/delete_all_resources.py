@@ -261,7 +261,9 @@ def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, s
             logger.info(f"[{loc_name}] 项目:{project_id} 等待 {wait_seconds} 秒，确保数据盘完成卸载...")
             _interruptible_sleep(wait_seconds, stop_event)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取UHost列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取UHost列表失败: {e}")
 
 
 def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -286,7 +288,9 @@ def delete_udisks(client, loc_name, region, zone, project_id, stop_event=None, s
 
         _for_each_concurrent(udisks, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取UDisk列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取UDisk列表失败: {e}")
 
 
 def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -311,7 +315,9 @@ def delete_natgws(client, loc_name, region, zone, project_id, stop_event=None, s
 
         _for_each_concurrent(natgws, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取NATGW列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取NATGW列表失败: {e}")
 
 
 def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -336,7 +342,9 @@ def delete_unis(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(unis, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取UNI列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取UNI列表失败: {e}")
 
 
 def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -361,7 +369,9 @@ def delete_albs(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(loadbalancers, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取ALB列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取ALB列表失败: {e}")
 
 
 def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -386,9 +396,8 @@ def delete_nlbs(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(nlbs, _delete_one, stop_event, item_limit)
     except Exception as e:
-        if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] NLB 服务不可用，跳过")
-        else:
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
             logger.error(f"[{loc_name}] 获取NLB列表失败: {e}")
 
 
@@ -499,7 +508,9 @@ def delete_ugns(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(ugn_ids, _delete_ugn, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取UGN列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取UGN列表失败: {e}")
 
 
 def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -525,8 +536,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(uga_ids, _delete_uga, stop_event, item_limit)
     except Exception as e:
+        # 服务未部署（150）：静默跳过，不打印
         if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
             return
         logger.error(f"[{loc_name}] 获取 UGA 加速配置列表失败: {e}")
 
@@ -551,8 +562,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(upath_ids, _delete_upath, stop_event, item_limit)
     except Exception as e:
+        # 服务未部署（150）：静默跳过，不打印
         if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
             return
         logger.error(f"[{loc_name}] 获取 UPath 加速线路列表失败: {e}")
 
@@ -577,8 +588,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(ssl_ids, _delete_ssl, stop_event, item_limit)
     except Exception as e:
+        # 服务未部署（150）：静默跳过，不打印
         if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
             return
         logger.error(f"[{loc_name}] 获取 PathX SSL 证书列表失败: {e}")
 
@@ -603,8 +614,8 @@ def delete_pathx(client, loc_name, region, zone, project_id, stop_event=None, st
 
         _for_each_concurrent(uga3_ids, _delete_uga3, stop_event, item_limit)
     except Exception as e:
+        # 服务未部署（150）：静默跳过，不打印
         if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] PathX 服务不可用，跳过")
             return
         logger.error(f"[{loc_name}] 获取 UGA3 实例列表失败: {e}")
 
@@ -631,7 +642,9 @@ def delete_global_sshs(client, loc_name, region, zone, project_id, stop_event=No
 
         _for_each_concurrent(ssh_ids, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取 GlobalSSH 实例列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取 GlobalSSH 实例列表失败: {e}")
 
 
 def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -656,7 +669,9 @@ def delete_global_rdps(client, loc_name, region, zone, project_id, stop_event=No
 
         _for_each_concurrent(rdp_ids, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取 GlobalRDP 实例列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取 GlobalRDP 实例列表失败: {e}")
 
 
 def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -712,7 +727,9 @@ def delete_eips(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(eips, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取EIP列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取EIP列表失败: {e}")
 
 
 def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -741,7 +758,9 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
 
             _for_each_concurrent(ce_gateways, _delete_ce, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取CE网关列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取CE网关列表失败: {e}")
 
     # 第二步：删除 POPGW 虚拟路由器
     try:
@@ -767,7 +786,9 @@ def delete_uwans(client, loc_name, region, zone, project_id, stop_event=None, st
 
             _for_each_concurrent(popgws, _delete_popgw, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取POPGW列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取POPGW列表失败: {e}")
 
 
 def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -796,7 +817,9 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
             _for_each_concurrent(tunnels, _delete_tunnel, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取VPN隧道列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取VPN隧道列表失败: {e}")
 
     # 第二步：删除 VPN 网关（顺带解绑并释放绑定的 EIP）
     try:
@@ -822,7 +845,9 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
             _for_each_concurrent(gateways, _delete_gateway, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取VPN网关列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取VPN网关列表失败: {e}")
 
     # 第三步：删除客户 VPN 网关
     try:
@@ -848,7 +873,9 @@ def delete_ipsecvpns(client, loc_name, region, zone, project_id, stop_event=None
 
             _for_each_concurrent(remote_gateways, _delete_remote, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取客户VPN网关列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取客户VPN网关列表失败: {e}")
 
 
 def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -873,7 +900,9 @@ def delete_secgroups(client, loc_name, region, zone, project_id, stop_event=None
 
         _for_each_concurrent(secgroups, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取安全组列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取安全组列表失败: {e}")
 
 
 # 默认防火墙名称（不允许删除，以 name 字段作为唯一标识跳过）
@@ -897,7 +926,7 @@ def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None
                 return
             name = fw.get('Name') or ''
             if name in DEFAULT_FIREWALL_NAMES:
-                logger.info(f"[{loc_name}] 项目: {project_id} 防火墙 {fwid} ({name}) 为默认防火墙，不允许删除，跳过")
+                # 默认防火墙不允许删除：静默跳过，不打印
                 return
             try:
                 logger.info(f"[{loc_name}] 项目: {project_id} 正在删除防火墙: {fwid} ({name})...")
@@ -909,7 +938,9 @@ def delete_firewalls(client, loc_name, region, zone, project_id, stop_event=None
 
         _for_each_concurrent(fws, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取防火墙列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取防火墙列表失败: {e}")
 
 
 def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -958,9 +989,8 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(acls, _delete_one, stop_event, item_limit)
     except Exception as e:
-        if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] ACL 服务不可用，跳过")
-        else:
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
             logger.error(f"[{loc_name}] 获取ACL列表失败: {e}")
 
 
@@ -1011,7 +1041,9 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
 
         _for_each_concurrent(gw_ids, _delete_gw, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取 IPv6 网关列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取 IPv6 网关列表失败: {e}")
 
 
 def delete_app_repos(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -1036,9 +1068,8 @@ def delete_app_repos(client, loc_name, region, zone, project_id, stop_event=None
 
         _for_each_concurrent(app_repos, _delete_one, stop_event, item_limit)
     except Exception as e:
-        if _is_service_unavailable(e):
-            logger.info(f"[{loc_name}] UAAA 服务不可用，跳过")
-        else:
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
             logger.error(f"[{loc_name}] 获取应用仓库加速实例列表失败: {e}")
 
 
@@ -1093,7 +1124,9 @@ def delete_subnets(client, loc_name, region, zone, project_id, stop_event=None, 
 
         _for_each_concurrent(subnet_ids, _delete_subnet, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取子网列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取子网列表失败: {e}")
 
 
 def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -1129,7 +1162,9 @@ def delete_vpcs(client, loc_name, region, zone, project_id, stop_event=None, sta
 
         _for_each_concurrent(vpcs, _delete_one, stop_event, item_limit)
     except Exception as e:
-        logger.error(f"[{loc_name}] 获取VPC列表失败: {e}")
+        # 服务未部署（150）：静默跳过，不打印
+        if not _is_service_unavailable(e):
+            logger.error(f"[{loc_name}] 获取VPC列表失败: {e}")
 
 
 # 删除操作列表（模块级别，供 GUI 工具引用）

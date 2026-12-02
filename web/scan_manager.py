@@ -22,8 +22,6 @@ from web.task_manager import _load_regions_for_env
 # 日志行格式（扫描阶段运行日志，与清理任务日志同构）
 LOG_HIT = "✓ {region} {resource} 命中 {count} 个"
 LOG_EMPTY = "- {region} {resource} 无资源"
-LOG_UNAVAILABLE = "⏭ {region} {resource} 跳过（服务未部署）"
-LOG_SKIPPED = "⏭ {region} {resource} 跳过（已缓存）"
 LOG_ERROR = "✗ {region} {resource} 错误: {message}"
 
 
@@ -211,17 +209,13 @@ class ScanManager:
             elif status == "error":
                 scan.errors += 1
         scan.append_event("progress", ev)
-        # 派生日志行
+        # 派生日志行（unavailable/skipped 静默：服务未部署的资源类型不打印，进度事件照发）
         label = region or "全局"
         if status == "hit":
             scan.append_log(LOG_HIT.format(region=label, resource=resource,
                                            count=ev.get("count", 1)))
         elif status == "empty":
             scan.append_log(LOG_EMPTY.format(region=label, resource=resource))
-        elif status == "unavailable":
-            scan.append_log(LOG_UNAVAILABLE.format(region=label, resource=resource))
-        elif status == "skipped":
-            scan.append_log(LOG_SKIPPED.format(region=label, resource=resource))
         elif status == "error":
             scan.append_log(LOG_ERROR.format(region=label, resource=resource,
                                              message=ev.get("message", "探测失败")))
