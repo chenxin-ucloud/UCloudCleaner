@@ -116,6 +116,7 @@ async function loadAccounts() {
   state.accounts = body.accounts || [];
   renderAccounts();
   renderAccountTable();
+  renderAutoAccounts();  // 自动清理模式账号下拉同步刷新（新增/删除账号后无需刷新页面）
 }
 
 async function loadRegions() {
@@ -1585,8 +1586,7 @@ async function main() {
   setLogWrap(localStorage.getItem(LOG_WRAP_KEY) !== "0");
   // 自动清理面板初始化
   loadAutoPrefs();
-  await loadAccounts();
-  renderAutoAccounts();
+  await loadAccounts();  // loadAccounts 内含 renderAutoAccounts
   renderAutoProjects();
   updateAutoSteps(1);
   updateAutoControls();
