@@ -111,7 +111,7 @@ Entry point: `web/app.py` → `create_app()`.
 - 空态：扫描无命中 → 错误行提示「该项目没有可清理的资源」（开始清理按钮保持禁用）
 - 自动侧偏好用独立 localStorage 键（`auto_account_id` / `auto_project_id` / `auto_cleanup_mode`），与手动互不干扰
 - 运行日志级别过滤：两个日志头部各带「级别」下拉（`#log-level-filter` / `#auto-log-level-filter`，选项 全部="" / INFO / WARNING / ERROR），**两种清理模式共享同一设置**（state.logLevelFilter + localStorage key `log_level_filter`；`setLogLevelFilter()` 同步两个下拉并 `applyLogLevelFilter()` 按 `.line` 级别类名精确匹配切换 `hidden`，追加时即按当前过滤隐藏）；自动侧阶段行（`appendAutoLogText`）归 INFO 参与过滤
-- 日志换行开关：两个日志头部各带「换行」切换按钮（`#log-wrap-toggle` / `#auto-log-wrap-toggle`，`.wrap-toggle.on` 蓝色激活态 + aria-pressed），**两种清理模式共享**（state.logWrap + localStorage key `log_wrap`；`setLogWrap()` 给两个面板切 `.nowrap` 类：`white-space: pre` + `overflow-x: auto` 横向滚动）
+- 日志换行开关：两个日志头部各带「换行」复选框（`#log-wrap-toggle` / `#auto-log-wrap-toggle`，样式与「自动滚动」一致），**两种清理模式共享**（state.logWrap + localStorage key `log_wrap`；`setLogWrap()` 给两个面板切 `.nowrap` 类：`white-space: pre` + `overflow-x: auto` 横向滚动）
 - 已移除自动匹配族：`POST /api/scan` 缓存语义、0→1 项目勾选触发扫描、`.auto-hit` 高亮动画、autoChecked/prevAutoChecked 跟踪（被独立自动清理模式取代）
 
 ### `region/`

@@ -733,11 +733,8 @@ function setLogWrap(on) {
     if (pane) pane.classList.toggle("nowrap", !state.logWrap);
   });
   ["#log-wrap-toggle", "#auto-log-wrap-toggle"].forEach((sel) => {
-    const btn = $(sel);
-    if (btn) {
-      btn.classList.toggle("on", state.logWrap);
-      btn.setAttribute("aria-pressed", state.logWrap ? "true" : "false");
-    }
+    const box = $(sel);
+    if (box) box.checked = state.logWrap;
   });
 }
 
@@ -872,9 +869,9 @@ function bindForm() {
   $("#log-level-filter").addEventListener("change", (e) => setLogLevelFilter(e.target.value));
   $("#auto-log-level-filter").addEventListener("change", (e) => setLogLevelFilter(e.target.value));
 
-  // 日志换行开关：两个按钮共享同一设置（任一变化即同步另一侧）
-  $("#log-wrap-toggle").addEventListener("click", () => setLogWrap(!state.logWrap));
-  $("#auto-log-wrap-toggle").addEventListener("click", () => setLogWrap(!state.logWrap));
+  // 日志换行开关：两个复选框共享同一设置（任一变化即同步另一侧）
+  $("#log-wrap-toggle").addEventListener("change", (e) => setLogWrap(e.target.checked));
+  $("#auto-log-wrap-toggle").addEventListener("change", (e) => setLogWrap(e.target.checked));
   $("#auto-log-header").addEventListener("click", (e) => {
     if (e.target.closest(".log-header-actions")) return;
     const section = $("#auto-log-section");
