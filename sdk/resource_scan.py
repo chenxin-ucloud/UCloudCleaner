@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from sdk.delete_all_resources import (
     DEFAULT_FIREWALL_NAMES,
+    _ipv6gw_json_describe,
     _is_service_unavailable,
     get_client,
 )
@@ -73,7 +74,7 @@ REGION_SCAN_OPERATIONS = [
     ("SecurityGroup", lambda c: len(c.vpc().describe_sec_group().get("DataSet") or [])),
     ("Firewall", _firewall_count),
     ("ACL", lambda c: len(c.vpc().describe_network_acl().get("AclList") or [])),
-    ("IPv6GW", lambda c: len(c.ipv6gw().describe_ipv_6gateways({"Limit": 100}).get("Ipv6GatewayInfos") or [])),
+    ("IPv6GW", lambda c: len(_ipv6gw_json_describe(c, "DescribeIpv6Gateways", {"Limit": 100}).get("Ipv6GatewayInfos") or [])),
     ("UAAA", lambda c: len(c.uaaa().describe_app_repo().get("DataSet") or [])),
 ]
 
@@ -121,7 +122,7 @@ def scan_project_resources(
     def _stopped():
         return stop_event is not None and stop_event.is_set()
 
-    def _emit(region, name, status, count=None):
+    def _emit(region, name, status, count=None, message=None):
         nonlocal done
         done += 1
         if progress_cb is not None:
@@ -135,6 +136,8 @@ def scan_project_resources(
             }
             if count is not None:
                 ev["count"] = count
+            if message is not None:
+                ev["message"] = message
             progress_cb(ev)
 
     tasks = []
@@ -158,11 +161,11 @@ def scan_project_resources(
         try:
             client = get_client(probe_region, project_id, public_key, private_key, base_url)
             count = int(func(client))
-            return task, ("hit" if count > 0 else "empty"), count
+            return task, ("hit" if count > 0 else "empty"), count, None
         except Exception as e:
             if _is_service_unavailable(e):
-                return task, "unavailable", 0
-            return task, "error", 0
+                return task, "unavailable", 0, None
+            return task, "error", 0, str(e)
 
     executor = ThreadPoolExecutor(max_workers=SCAN_MAX_WORKERS)
     try:
@@ -170,7 +173,7 @@ def scan_project_resources(
         for fut in as_completed(futures):
             if _stopped():
                 break
-            task, status, count = fut.result()
+            task, status, count, message = fut.result()
             _, region, name, _ = task
             if status == "unavailable":
                 # 只缓存地域级不可用对；全局资源服务可用性与地域无关，不缓存
@@ -184,7 +187,7 @@ def scan_project_resources(
                     hits_resources[name] = hits_resources.get(name, 0) + count
             elif status == "error":
                 errors += 1
-            _emit(region, name, status, count if status == "hit" else None)
+            _emit(region, name, status, count if status == "hit" else None, message)
     finally:
         executor.shutdown(wait=True, cancel_futures=_stopped())
 

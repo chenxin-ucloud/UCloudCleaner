@@ -13,6 +13,8 @@ import os
 import threading
 import time
 
+import requests
+
 # 创建 logger（不在模块级别添加任何 handlers，由调用方负责配置）
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -216,6 +218,32 @@ def _is_service_unavailable(e):
     """返回 150: Service unavailable 表示该地域未部署该服务，应跳过而非报错。"""
     error_msg = str(e)
     return 'Service unavailable' in error_msg or '150' in error_msg
+
+
+def _ipv6gw_json_describe(client, action, params=None):
+    """IPv6GW 描述请求：签名 JSON POST（保持 int 参数类型）。
+
+    公共网关的 IPv6GW 后端按 JSON 类型解析请求体：SDK 的表单编码（以及
+    查询串）必然把所有参数变成字符串，字符串型 Limit/Offset 会被拒绝
+    （230: Can't parse request body）；JSON body 中传 int 即正常。生产与
+    test03 网关均支持签名 JSON（与 SDK 相同的签名算法），故统一走 JSON。
+    """
+    base_url = client.config.base_url or "https://api.ucloud.cn"
+    payload = {
+        "Action": action,
+        "ProjectId": client.config.project_id,
+        "Region": client.config.region,
+    }
+    if params:
+        payload.update(params)
+    payload["PublicKey"] = client.credential.public_key
+    payload["Signature"] = client.credential.verify_ac(payload)
+    resp = requests.post(base_url, json=payload, verify=False, timeout=30)
+    data = resp.json()
+    if int(data.get("RetCode", -1)) != 0:
+        # 与 SDK 异常同构：错误码与消息可被 _is_service_unavailable 判定
+        raise Exception(f"{action} - {data.get('RetCode')}: {data.get('Message')}")
+    return data
 
 
 def delete_uhosts(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
@@ -997,7 +1025,7 @@ def delete_acls(client, loc_name, region, zone, project_id, stop_event=None, sta
 def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1):
     """删除 IPv6 网关 - 先释放网关下的 IPv6 公网带宽再删除网关"""
     try:
-        resp = client.ipv6gw().describe_ipv_6gateways({'Limit': 100})
+        resp = _ipv6gw_json_describe(client, "DescribeIpv6Gateways", {"Limit": 100})
         gw_items = resp.get('Ipv6GatewayInfos', [])
         if start_ts is not None or end_ts is not None:
             n = count_unknown_create_time(gw_items)
@@ -1008,7 +1036,9 @@ def delete_ipv6gws(client, loc_name, region, zone, project_id, stop_event=None, 
         # 第一步：释放网关下的 IPv6 公网带宽（依附于网关，须先释放）
         def _release_bw(gwid):
             try:
-                attr_resp = client.ipv6gw().describe_ipv_6gateway_attribute({'Ipv6GatewayId': gwid, 'Limit': 100})
+                attr_resp = _ipv6gw_json_describe(
+                    client, "DescribeIpv6GatewayAttribute",
+                    {"Ipv6GatewayId": gwid, "Limit": 100})
                 addrs = attr_resp.get('Ipv6AddressInfos', [])
                 bw_ids = [a['InternetBandwidthId'] for a in addrs if a.get('InternetBandwidthId')]
                 if bw_ids:
