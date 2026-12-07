@@ -14,6 +14,17 @@ import threading
 import time
 
 import requests
+import urllib3
+
+
+def _suppress_insecure_warnings():
+    """抑制 InsecureRequestWarning：对 api.ucloud.cn 的 https 请求（SDK 表单路径与
+    _ipv6gw_json_describe）均不校验证书（网关证书链不可验证，与 SDK 自身行为一致），
+    不抑制时每个请求向 stderr 打一条警告，刷屏 Flask 控制台。幂等，可重复调用。"""
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+_suppress_insecure_warnings()
 
 # 创建 logger（不在模块级别添加任何 handlers，由调用方负责配置）
 logger = logging.getLogger(__name__)

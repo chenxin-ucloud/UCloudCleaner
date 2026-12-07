@@ -39,6 +39,7 @@ The core deletion engine. Key points:
 - delete 函数统一签名 `(client, loc_name, region, zone, project_id, stop_event=None, start_ts=None, end_ts=None, item_limit=1)`；`item_limit` > 1 时列表内并发删除（`_for_each_concurrent`），多阶段资源（UGN/PathX/IPSecVPN 等）阶段间仍严格顺序
 - **全部删除函数**（19 个）外层列表获取遇 150 服务未部署**静默跳过**（不打印日志，非 150 异常仍 error）；多阶段函数各阶段独立判定；默认防火墙跳过同样不打印
 - `_ipv6gw_json_describe(client, action, params)` — IPv6GW 描述请求统一走**签名 JSON POST**（requests + verify=False，与 SDK 相同的签名算法 `credential.verify_ac`）：公共网关的 IPv6GW 后端按 JSON 类型解析请求体，SDK 表单编码/查询串必然把 Limit/Offset 变成字符串而被拒（230: Can't parse request body；控制台正常是因为它走 JSON 网关），JSON body 传 int 即正常（生产与 test03 网关均支持）；`delete_ipv6gws`（列表 + 属性两处调用）与扫描注册表共用；RetCode 非 0 抛 `"{Action} - {code}: {Message}"` 异常，兼容 `_is_service_unavailable` 的 150 判定
+- `_suppress_insecure_warnings()` — 模块导入时全局抑制 urllib3 的 InsecureRequestWarning（对 api.ucloud.cn 的 https 请求不校验证书属预期行为，SDK 自身亦如此），防止每条请求的警告刷屏 Flask 控制台
 - `logger` has **no handlers at module level** — Web attaches `BufferHandler`; CLI callers call `setup_file_logging()`
 - Deletion order matters: UHost → UDisk (15-second wait after UHost to let disks detach) → NATGW → ... → IPv6GW → UAAA → Subnet → VPC
 
