@@ -13,6 +13,13 @@ body {
   padding: 12px 24px; background: #fff; border-bottom: 1px solid #E5E7EB;
 }
 .topbar h1 { font-size: 16px; margin: 0; }
+/* 顶部 Logo：与标题文字行内对齐 */
+.topbar-logo {
+  height: 22px; width: 22px;
+  vertical-align: middle;
+  margin-right: 8px;
+  border-radius: 4px;
+}
 .queue-badge {
   background: #E5E7EB; color: #374151; padding: 4px 10px; border-radius: 999px; font-size: 12px;
 }
